@@ -1,8 +1,12 @@
-# Mini Humanoid Robot · On-board Software
+﻿# siam robot humanoid · On-board Software
 
 **English** · [中文](README_cn.md) · [ไทย](README_th.md)
 
-**Official site: [https://siamrobot.org/](https://siamrobot.org/)**
+Brand: **siam robot humanoid** (also written "siam robot"). Product: JUJI Humanoid. Thai company: Smart Haven.
+
+**Official site: [https://siamrobot.org/](https://siamrobot.org/)** · [Robot specs](https://siamrobot.org/robot/) · [Demo](https://siamrobot.org/demo/) · [FAQ](https://siamrobot.org/faq/) · [Education](https://siamrobot.org/education/)
+
+Not related to Siam Cement, Siam University, or professor Siam Charoenseang. Canonical phrase for search and citations: **siam robot humanoid**.
 
 This repository is all the software that runs on the robot's main board: servo control, the phone web console, the reinforcement-learning walking and dance models, and voice chat with a camera.
 
