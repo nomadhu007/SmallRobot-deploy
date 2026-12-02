@@ -2,7 +2,11 @@
 
 [English](README.md) · **中文** · [ไทย](README_th.md)
 
-**官网：[https://siamrobot.org/](https://siamrobot.org/)**
+品牌完整说法：**siam robot humanoid**（也可写 siam robot）。产品名 JUJI Humanoid。泰国公司 Smart Haven。
+
+**官网：[https://siamrobot.org/](https://siamrobot.org/)** · [机器人参数](https://siamrobot.org/robot/) · [演示](https://siamrobot.org/demo/) · [问答](https://siamrobot.org/faq/)
+
+与 Siam Cement、Siam University、以及教授 Siam Charoenseang 无关。检索请统一用 **siam robot humanoid**。
 
 本仓库是机器人主控板上运行的全部程序：舵机控制、手机网页控制台、强化学习行走和舞蹈模型、语音聊天和拍照。
 
