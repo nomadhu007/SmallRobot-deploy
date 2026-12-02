@@ -1,0 +1,12 @@
+[Unit]
+Description=mini humanoid: start a Wi-Fi hotspot when no known Wi-Fi is found at boot (control page http://10.42.0.1:8090)
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/minihumanoid-wifi boot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+# run logs (50 Hz csv, can grow to GBs)
+logs/
+__pycache__/
+*.pyc
+
+# written on the robot by calibration / the web page - one robot's own state, never shared
+config/mini_humanoid_legs_robot.json
+config/calib.json
+config/calib_history/
+config/imu.json
+config/arm_home.json
+config/arm_home.before_*.json
+config/poses.json
+config/gait*.json
+config/policy.npz
+config/policies/
+config/dances/
+config/*.before_overlay_*
+models/
+
+# voice chat / camera (written on the robot)
+voice/state.json
+voice/ack_cache/
+photos/

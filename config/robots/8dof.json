@@ -1,0 +1,221 @@
+{
+  "name": "mini_humanoid_legs",
+  "generated_by": "roboforge design",
+  "joint_order": [
+    "L_hip_roll",
+    "L_hip_pitch",
+    "L_knee",
+    "L_ankle_pitch",
+    "R_hip_roll",
+    "R_hip_pitch",
+    "R_knee",
+    "R_ankle_pitch"
+  ],
+  "joints": [
+    {
+      "name": "L_hip_roll",
+      "servo_id": 1,
+      "sign": 1,
+      "home_rad": 0.0,
+      "lower_rad": -0.523599,
+      "upper_rad": 0.523599,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "L_hip_pitch",
+      "servo_id": 2,
+      "sign": 1,
+      "home_rad": -0.349066,
+      "lower_rad": -2.0944,
+      "upper_rad": 0.785398,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "L_knee",
+      "servo_id": 3,
+      "sign": 1,
+      "home_rad": 0.698132,
+      "lower_rad": 0.0,
+      "upper_rad": 2.44346,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "L_ankle_pitch",
+      "servo_id": 4,
+      "sign": 1,
+      "home_rad": -0.349066,
+      "lower_rad": -0.785398,
+      "upper_rad": 0.785398,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_hip_roll",
+      "servo_id": 5,
+      "sign": 1,
+      "home_rad": 0.0,
+      "lower_rad": -0.523599,
+      "upper_rad": 0.523599,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_hip_pitch",
+      "servo_id": 6,
+      "sign": -1,
+      "home_rad": -0.349066,
+      "lower_rad": -2.0944,
+      "upper_rad": 0.785398,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_knee",
+      "servo_id": 7,
+      "sign": -1,
+      "home_rad": 0.698132,
+      "lower_rad": 0.0,
+      "upper_rad": 2.44346,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_ankle_pitch",
+      "servo_id": 8,
+      "sign": -1,
+      "home_rad": -0.349066,
+      "lower_rad": -0.785398,
+      "upper_rad": 0.785398,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    }
+  ],
+  "servo": {
+    "model": "STS3215-C018",
+    "ticks_per_rev": 4096,
+    "baud": 1000000,
+    "bus_voltage_v": 12.0,
+    "max_voltage_limit_reg14": 130,
+    "note": "sign = +1 when the horn axis points along the joint axis; verify on the robot with tools/jog.py"
+  },
+  "geometry": {
+    "L": {
+      "hip_roll_in_root": [
+        0.01548,
+        0.04506,
+        -0.14311
+      ],
+      "hip_pitch_in_hip_roll": [
+        -0.01548,
+        0.01698,
+        -0.05578
+      ],
+      "thigh": 0.11,
+      "shank": 0.08,
+      "sole_center_in_foot": [
+        0.0075,
+        -0.00805,
+        -0.015
+      ],
+      "sole_half_size": [
+        0.0561,
+        0.033711,
+        0.0153
+      ],
+      "sole_z": -0.0303
+    },
+    "R": {
+      "hip_roll_in_root": [
+        0.01548,
+        -0.04506,
+        -0.14311
+      ],
+      "hip_pitch_in_hip_roll": [
+        -0.01548,
+        -0.01698,
+        -0.05578
+      ],
+      "thigh": 0.11,
+      "shank": 0.08,
+      "sole_center_in_foot": [
+        0.0075,
+        0.00805,
+        -0.015
+      ],
+      "sole_half_size": [
+        0.0561,
+        0.033711,
+        0.0153
+      ],
+      "sole_z": -0.0303
+    }
+  },
+  "mass_kg": {
+    "root": 0.4944,
+    "total": 1.1922
+  },
+  "control": {
+    "rate_hz": 50,
+    "kp_nm_per_rad": 58.8,
+    "home_root_z": 0.4074
+  },
+  "parameters": {
+    "target_height": 0.6,
+    "torso_height": 0.108,
+    "torso_width": 0.14,
+    "torso_depth": 0.09,
+    "wall": 0.003,
+    "waist_height": 0.046,
+    "rdk_standoff": 0.013,
+    "rdk_bosses": 0,
+    "waist_dcdc": 0,
+    "waist_lid": 1,
+    "waist_depth": 0.082,
+    "waist_width": 0.097,
+    "plate": 0.004,
+    "hip_width": 0.09012,
+    "hip_gap_extra": 0.03,
+    "hip_x": 0.01548,
+    "hip_dy": 0.01698,
+    "arm_x": 0.01698,
+    "forearm_x": -0.01548,
+    "forearm_dy": 0.01698,
+    "hip_drop": 0.08911,
+    "hip_offset": 0.05578,
+    "thigh": 0.11,
+    "shank": 0.08,
+    "ankle_height": 0.03,
+    "foot_length": 0.11,
+    "foot_width": 0.05,
+    "foot_span": 0.0661,
+    "hip_roll": 30,
+    "foot_dy": -0.00805,
+    "leg_radius": 0.018,
+    "shoulder_z": 0.03764,
+    "shoulder_x": -0.00589,
+    "shoulder_dy": 0.02451,
+    "shoulder_offset": 0.05447,
+    "upper_arm": 0.1,
+    "forearm": 0.09,
+    "arm_radius": 0.014,
+    "shoulder_width": 0.14,
+    "head_radius": 0.05,
+    "hip_pitch_home": -20,
+    "knee_home": 40,
+    "ankle_home": -20,
+    "torso_mass": 0.6695,
+    "m_hip_roll": 0.0358,
+    "m_thigh": 0.0537,
+    "m_shank": 0.0438,
+    "m_foot": 0.0506,
+    "m_shoulder": 0.0273,
+    "m_upper_arm": 0.0505,
+    "m_forearm": 0.0624,
+    "stand_height": 0.40743159794932265,
+    "neck_gap": 0.038568402050677325,
+    "head_z": 0.14256840205067733
+  }
+}

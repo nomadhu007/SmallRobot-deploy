@@ -1,0 +1,17 @@
+[Unit]
+Description=mini humanoid voice chat (DashScope streaming ASR / LLM / TTS, camera), HTTP :8092, listening only after POST /start
+After=network-online.target sound.target minihumanoid.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__APP__/voice
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/minihumanoid-voice.conf
+ExecStart=/usr/bin/python3 __APP__/voice/robot2_voice.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

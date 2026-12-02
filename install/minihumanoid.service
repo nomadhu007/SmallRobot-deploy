@@ -1,0 +1,18 @@
+[Unit]
+Description=mini humanoid legs controller (Feetech bus + HTTP remote on :8090)
+After=network-online.target dev-humanoid_bus.device
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__APP__
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m minihumanoid.main --config __APP__/config/mini_humanoid_legs_robot.json --port /dev/humanoid_bus --http-port 8090 --log-dir __APP__/logs
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=8
+
+[Install]
+WantedBy=multi-user.target

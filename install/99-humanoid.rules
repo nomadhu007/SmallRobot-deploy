@@ -1,0 +1,4 @@
+# Feetech FE-URT-1 (CH340, 1a86:7523) or a CH343 USB-TTL (1a86:55d3) -> /dev/humanoid_bus
+# Matched by VID:PID only (these adapters carry no serial number).  Keep ONE such adapter on this board.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="humanoid_bus", GROUP="dialout", MODE="0660", TAG+="systemd"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d3", SYMLINK+="humanoid_bus", GROUP="dialout", MODE="0660", TAG+="systemd"

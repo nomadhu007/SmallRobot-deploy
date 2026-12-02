@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore netplan config if a power cut emptied it (robot No. 2, 11-19)
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target NetworkManager.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/local/sbin/netplan-guard.sh
+
+[Install]
+WantedBy=multi-user.target

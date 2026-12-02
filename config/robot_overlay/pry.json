@@ -1,0 +1,29 @@
+{
+  "_note": "11-24: keys merged by deploy.py onto the generated robot description (output/*/urdf/*legs_robot.json lacks them) and onto the board ACTIVE description (only these keys). Before 11-24 every deploy wiped hold_ids.",
+  "hold_ids": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "arm_servo_ids": {
+    "L_shoulder_pitch": 11,
+    "L_shoulder_roll": 12,
+    "L_elbow": 13,
+    "R_shoulder_pitch": 14,
+    "R_shoulder_roll": 15,
+    "R_elbow": 16,
+    "note": "11-21: arms are not in the policy; hold_ids servos hold the pose they are in when torque goes on (put the arms in the design stance first). A missing arm servo -> torque stays off on the whole robot."
+  },
+  "arm_swing_sign": {
+    "L_shoulder_pitch": -1,
+    "L_shoulder_roll": -1,
+    "L_elbow": -1,
+    "R_shoulder_pitch": 1,
+    "R_shoulder_roll": -1,
+    "R_elbow": 1,
+    "note": "11-26 verified on the robot with /api/arms/jog (+130..150 ticks from the recorded home) and the laptop camera (optical flow): +ticks moves the hand L pitch forward / R pitch back, both shoulder rolls towards the robot's right (L in, R out), L elbow forward / R elbow back; model: pitch + = back, elbow + = back, roll + = towards the robot's left.  Elbows moved only ~3 px in the picture (R elbow agreed from the side view too)."
+  }
+}

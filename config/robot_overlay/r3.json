@@ -1,0 +1,69 @@
+{
+  "_note": "11-30 robot No. 3 (RDK X5 moved over from robot No. 1, host juji-robot3): legs = robot No. 2 (pry) description (output/mini_humanoid_r3 kept the pry leg joints); this overlay renames it and adds the head (17) and both grippers (R 18 / L 21) as hold servos.  Leg signs are copied from pry: verify with jog before walking.",
+  "name": "mini_humanoid_r3_legs",
+  "hold_ids": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    21
+  ],
+  "arm_servo_ids": {
+    "L_shoulder_pitch": 11,
+    "L_shoulder_roll": 12,
+    "L_elbow": 13,
+    "R_shoulder_pitch": 14,
+    "R_shoulder_roll": 15,
+    "R_elbow": 16,
+    "note": "arms/head/grippers are not in the policy; hold_ids servos hold their recorded home when torque goes on. A missing hold servo -> torque stays off on the whole robot."
+  },
+  "head_servo_ids": {
+    "head_yaw": 17
+  },
+  "gripper_servo_ids": {
+    "R_gripper": 18,
+    "L_gripper": 21,
+    "note": "19/20 are the ankle rolls. Set a torque limit before closing a gripper on anything."
+  },
+  "arm_swing_sign": {
+    "L_shoulder_pitch": -1,
+    "L_shoulder_roll": 1,
+    "L_elbow": -1,
+    "R_shoulder_pitch": 1,
+    "R_shoulder_roll": 1,
+    "R_elbow": 1,
+    "head_yaw": -1,
+    "R_gripper": 1,
+    "L_gripper": -1,
+    "note": "11-30 verified on robot No. 3 by eye (web calibration jog +-10 deg): pitch + = back, elbow + = back, roll + = towards the robot's left, head + = turn left (counter-clockwise from above), gripper + = OPEN.  Both shoulder rolls are the opposite of robot No. 2 (the roll servo rides on the upper arm here, mount: child)."
+  },
+  "mass_kg": {
+    "root": 0.5676,
+    "total": 3.062,
+    "note": "total from output/mini_humanoid_r3 URDF (11-30); root kept from pry"
+  },
+  "home_rad_override": {
+    "L_ankle_pitch": -0.506145,
+    "R_ankle_pitch": -0.506145,
+    "note": "12-01 lean stand (user-confirmed reference, measured CoM 28.4 mm behind the sole centre): ankle pitch -29 deg = the whole robot 9 deg forward over flat soles; R13_l / R14_d and later are trained with MINI_STAND_ANKLE_LEAN_DEG=9 and need this home"
+  },
+  "stand_pose_override": {
+    "L_hip_pitch": -0.418879,
+    "R_hip_pitch": -0.418879,
+    "L_knee": 0.820305,
+    "R_knee": 0.820305,
+    "L_ankle_pitch": -0.558505,
+    "R_ankle_pitch": -0.558505,
+    "note": "12-01 stand MODE pose = where R16_d settled on the real robot (knee 46..48, mean of L/R: hip -24, ankle -32; sum -9 = the 9 deg lean kept). The policy stand pose / home (ankle -29) is unchanged."
+  },
+  "policy_entry": {
+    "skip_stand_blend": true,
+    "action_ramp_s": 2.0,
+    "note": "12-01: enter RL from the stand mode pose (no blend back to the policy stand pose -> no crouch kick) and fade the network targets in over 2 s from there"
+  },
+  "heading_hold_needs_gait": true
+}

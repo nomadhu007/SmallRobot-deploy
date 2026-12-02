@@ -1,0 +1,363 @@
+{
+  "name": "mini_humanoid_pry_legs",
+  "generated_by": "roboforge design",
+  "joint_order": [
+    "L_hip_yaw",
+    "L_hip_roll",
+    "L_hip_pitch",
+    "L_knee",
+    "L_ankle_pitch",
+    "L_ankle_roll",
+    "R_hip_yaw",
+    "R_hip_roll",
+    "R_hip_pitch",
+    "R_knee",
+    "R_ankle_pitch",
+    "R_ankle_roll"
+  ],
+  "joints": [
+    {
+      "name": "L_hip_yaw",
+      "servo_id": 9,
+      "sign": 1,
+      "home_rad": 0.0,
+      "lower_rad": -0.349066,
+      "upper_rad": 0.349066,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "L_hip_roll",
+      "servo_id": 1,
+      "sign": -1,
+      "home_rad": 0.0,
+      "lower_rad": -0.523599,
+      "upper_rad": 0.523599,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "L_hip_pitch",
+      "servo_id": 2,
+      "sign": -1,
+      "home_rad": -0.349066,
+      "lower_rad": -1.39626,
+      "upper_rad": 0.436332,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "L_knee",
+      "servo_id": 3,
+      "sign": -1,
+      "home_rad": 0.698132,
+      "lower_rad": 0.0,
+      "upper_rad": 2.44346,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "L_ankle_pitch",
+      "servo_id": 4,
+      "sign": -1,
+      "home_rad": -0.349066,
+      "lower_rad": -0.785398,
+      "upper_rad": 0.785398,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "L_ankle_roll",
+      "servo_id": 19,
+      "sign": -1,
+      "home_rad": 0.0,
+      "lower_rad": -0.610865,
+      "upper_rad": 0.610865,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_hip_yaw",
+      "servo_id": 10,
+      "sign": 1,
+      "home_rad": 0.0,
+      "lower_rad": -0.349066,
+      "upper_rad": 0.349066,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_hip_roll",
+      "servo_id": 5,
+      "sign": -1,
+      "home_rad": 0.0,
+      "lower_rad": -0.523599,
+      "upper_rad": 0.523599,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_hip_pitch",
+      "servo_id": 6,
+      "sign": 1,
+      "home_rad": -0.349066,
+      "lower_rad": -1.39626,
+      "upper_rad": 0.436332,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_knee",
+      "servo_id": 7,
+      "sign": 1,
+      "home_rad": 0.698132,
+      "lower_rad": 0.0,
+      "upper_rad": 2.44346,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_ankle_pitch",
+      "servo_id": 8,
+      "sign": 1,
+      "home_rad": -0.349066,
+      "lower_rad": -0.785398,
+      "upper_rad": 0.785398,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    },
+    {
+      "name": "R_ankle_roll",
+      "servo_id": 20,
+      "sign": -1,
+      "home_rad": 0.0,
+      "lower_rad": -0.610865,
+      "upper_rad": 0.610865,
+      "stall_nm": 2.94,
+      "no_load_radps": 4.7
+    }
+  ],
+  "servo": {
+    "model": "STS3215-C018",
+    "ticks_per_rev": 4096,
+    "baud": 1000000,
+    "bus_voltage_v": 12.0,
+    "max_voltage_limit_reg14": 130,
+    "note": "sign = -1 when the horn axis points along the joint axis (STS3215 ticks grow clockwise seen from the horn; 8/8 confirmed by eye 11-01); verify new joints with the jog buttons"
+  },
+  "geometry": {
+    "L": {
+      "hip_order": "pitch_roll_yaw",
+      "hip_pitch_in_root": [
+        0.0,
+        0.04695,
+        -0.1443
+      ],
+      "hip_roll_in_hip_pitch": [
+        0.016975,
+        0.02531,
+        -0.012
+      ],
+      "hip_yaw_in_hip_roll": [
+        -0.016975,
+        0.00426,
+        -0.05385
+      ],
+      "knee_in_thigh": [
+        -0.02,
+        0.01698,
+        -0.02691
+      ],
+      "thigh": 0.02691,
+      "shank": 0.061,
+      "ankle_roll_in_ankle": [
+        0.016975,
+        -0.015475,
+        -0.03791
+      ],
+      "sole_center_in_foot": [
+        -0.004475,
+        0.008495,
+        -0.018715
+      ],
+      "sole_half_size": [
+        0.0663,
+        0.0408,
+        0.019089
+      ],
+      "sole_z": -0.037804
+    },
+    "R": {
+      "hip_order": "pitch_roll_yaw",
+      "hip_pitch_in_root": [
+        0.0,
+        -0.04695,
+        -0.1443
+      ],
+      "hip_roll_in_hip_pitch": [
+        0.016975,
+        -0.02531,
+        -0.012
+      ],
+      "hip_yaw_in_hip_roll": [
+        -0.016975,
+        -0.00426,
+        -0.05385
+      ],
+      "knee_in_thigh": [
+        -0.02,
+        -0.01698,
+        -0.02691
+      ],
+      "thigh": 0.02691,
+      "shank": 0.061,
+      "ankle_roll_in_ankle": [
+        0.016975,
+        0.015475,
+        -0.03791
+      ],
+      "sole_center_in_foot": [
+        -0.004475,
+        -0.008495,
+        -0.018715
+      ],
+      "sole_half_size": [
+        0.0663,
+        0.0408,
+        0.019089
+      ],
+      "sole_z": -0.037804
+    }
+  },
+  "mass_kg": {
+    "root": 0.5676,
+    "total": 1.6048
+  },
+  "control": {
+    "rate_hz": 50,
+    "kp_nm_per_rad": 58.8,
+    "home_root_z": 0.371
+  },
+  "parameters": {
+    "neck_gap": 0.038,
+    "torso_height": 0.055,
+    "torso_base": 0.054,
+    "torso_top": 0.0010000000000000009,
+    "torso_back_lip": 0,
+    "battery_y": 0.0,
+    "urt_under": 1,
+    "torso_width": 0.23,
+    "torso_taper": 0.12,
+    "torso_depth": 0.09,
+    "wall": 0.003,
+    "waist_height": 0.046,
+    "rdk_standoff": 0.013,
+    "rdk_bosses": 0,
+    "waist_dcdc": 1,
+    "waist_lid": 1,
+    "waist_depth": 0.082,
+    "waist_width": 0.097,
+    "plate": 0.004,
+    "hip_pry": 1,
+    "pry_pitch_y": 0.04695,
+    "pry_roll_x": 0.016975,
+    "pry_roll_dy": 0.02531,
+    "pry_roll_drop": 0.012,
+    "pry_yaw_x": -0.016975,
+    "pry_yaw_dy": 0.00426,
+    "pry_yaw_drop": 0.05385,
+    "pry_knee_drop": 0.02691,
+    "hip_width": 0.15304,
+    "pyr_gap": 0.026,
+    "yaw_dy": 0.02281,
+    "pyr_yaw_z": 0.016975,
+    "pyr_roll_drop": 0.02669,
+    "hip_pitch_drop": 0.0903,
+    "hip_fwd": 0.0,
+    "knee_back": 0.02,
+    "pyr_bay_x": -0.013,
+    "hip_gap_extra": 0.03,
+    "hip_x": 0.01548,
+    "hip_dy": 0.01698,
+    "arm_x": 0.01698,
+    "forearm_x": -0.01548,
+    "forearm_dy": 0.01698,
+    "hip_yaw": 20,
+    "ankle_roll": 35,
+    "hip_yaw_drop": 0.05615,
+    "yaw_roll_drop": 0.08116,
+    "hip_offset": 0.06364,
+    "thigh": 0.09276000000000001,
+    "shank": 0.061,
+    "ankle_x": 0.016975,
+    "ankle_dy": -0.015475,
+    "ankle_drop": 0.03791,
+    "ankle_height": 0.03743,
+    "foot_length": 0.13,
+    "foot_width": 0.08,
+    "foot_span": 0.08,
+    "foot_out": 0.01,
+    "hip_roll": 30,
+    "hip_roll_lay": 1,
+    "hip_pitch_lay": 0,
+    "ankle_roll_lay": 1,
+    "pelvis_battery": 1,
+    "knee_lay": 1,
+    "knee_lay_flex": 130,
+    "leg_radius": 0.018,
+    "shoulder_z": -0.01536,
+    "shoulder_x": -0.00589,
+    "shoulder_dy": 0.02451,
+    "shoulder_offset": 0.05447,
+    "upper_arm": 0.084,
+    "forearm": 0.05,
+    "arm_radius": 0.014,
+    "shoulder_width": 0.23,
+    "shoulder_roll_home": 20,
+    "head_radius": 0.05,
+    "hip_pitch_back": 25,
+    "hip_pitch_home": -20,
+    "knee_home": 40,
+    "ankle_home": -20,
+    "torso_mass": 0.7386,
+    "m_hip_pitch": 0.0337,
+    "m_hip_yaw": 0.0462,
+    "m_hip_roll": 0.0426,
+    "m_thigh": 0.0275,
+    "m_shank": 0.0375,
+    "m_ankle": 0.034,
+    "m_foot": 0.0683,
+    "m_shoulder": 0.0287,
+    "m_upper_arm": 0.0452,
+    "m_forearm": 0.0491,
+    "stand_height": 0.37096754023855466,
+    "head_z": 0.089,
+    "target_height": 0.5099675402385546
+  },
+  "hold_ids": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "arm_servo_ids": {
+    "L_shoulder_pitch": 11,
+    "L_shoulder_roll": 12,
+    "L_elbow": 13,
+    "R_shoulder_pitch": 14,
+    "R_shoulder_roll": 15,
+    "R_elbow": 16,
+    "note": "11-21: arms are not in the policy; hold_ids servos hold the pose they are in when torque goes on (put the arms in the design stance first). A missing arm servo -> torque stays off on the whole robot."
+  },
+  "arm_swing_sign": {
+    "L_shoulder_pitch": -1,
+    "L_shoulder_roll": -1,
+    "L_elbow": -1,
+    "R_shoulder_pitch": 1,
+    "R_shoulder_roll": -1,
+    "R_elbow": 1,
+    "note": "11-26 verified on the robot with /api/arms/jog (+130..150 ticks from the recorded home) and the laptop camera (optical flow): +ticks moves the hand L pitch forward / R pitch back, both shoulder rolls towards the robot's right (L in, R out), L elbow forward / R elbow back; model: pitch + = back, elbow + = back, roll + = towards the robot's left.  Elbows moved only ~3 px in the picture (R elbow agreed from the side view too)."
+  }
+}

@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Robot network helper (installed to /usr/local/sbin/minihumanoid-wifi, run as root; the controller calls it through a
+# sudoers rule that allows exactly this file).  NetworkManager (nmcli) only.
+#
+#   minihumanoid-wifi boot                  at power-on: no Wi-Fi connection within BOOT_WAIT s -> start the hotspot
+#   minihumanoid-wifi status                one JSON line: mode (client | hotspot | none), ssid, ip, hotspot ssid, last result
+#   minihumanoid-wifi scan                  one JSON line: visible networks (while the hotspot runs: the list taken before it)
+#   minihumanoid-wifi hotspot-on | hotspot-off
+#   minihumanoid-wifi connect <ssid> [password]
+#                                           leave the hotspot, join <ssid> (saved, auto-connect at boot); on failure the
+#                                           hotspot comes back and status shows the error
+#
+# Hotspot: SSID MiniHumanoid-<last 4 hex of the Wi-Fi MAC>, password AP_PASS, the board at 10.42.0.1 -> control page
+# http://10.42.0.1:8090.  Overrides in /etc/minihumanoid-wifi.conf (AP_SSID=..., AP_PASS=..., BOOT_WAIT=...).
+set -u
+AP_CON="MiniHumanoid-AP"
+AP_PASS="minihumanoid"
+BOOT_WAIT=40
+STATE=/run/minihumanoid-wifi.json
+SCAN=/run/minihumanoid-wifi-scan.json
+[ -f /etc/minihumanoid-wifi.conf ] && . /etc/minihumanoid-wifi.conf
+
+command -v nmcli >/dev/null || { echo '{"ok": false, "error": "nmcli (NetworkManager) not installed"}'; exit 1; }
+IF="$(nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}')"
+[ -n "$IF" ] || { echo '{"ok": false, "error": "no Wi-Fi device"}'; exit 1; }
+MAC="$(cat /sys/class/net/$IF/address 2>/dev/null | tr -d ':' | tr 'a-f' 'A-F')"
+AP_SSID="${AP_SSID:-MiniHumanoid-${MAC: -4}}"
+
+jstr() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
+note() { printf '{"at": "%s", "result": %s, "ssid": %s}\n' "$(date '+%F %T')" "$(jstr "$1")" "$(jstr "${2:-}")" > "$STATE"; }
+active_wifi() { nmcli -t -f NAME,TYPE,DEVICE connection show --active | awk -F: -v i="$IF" '$3==i{print $1; exit}'; }
+ip4() { ip -4 -o addr show "$1" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1; }
+
+do_scan_live() {
+    nmcli device wifi rescan ifname "$IF" >/dev/null 2>&1; sleep 3
+    nmcli -t -f SSID,SIGNAL,SECURITY device wifi list ifname "$IF" 2>/dev/null | python3 -c '
+import json, sys
+seen = {}
+for line in sys.stdin:
+    p = line.rstrip("\n").replace("\\:", "\x00").split(":")
+    if len(p) < 3 or not p[0]:
+        continue
+    ssid = p[0].replace("\x00", ":")
+    sig = int(p[1] or 0)
+    if ssid not in seen or seen[ssid]["signal"] < sig:
+        seen[ssid] = {"ssid": ssid, "signal": sig, "secured": p[2] not in ("", "--")}
+print(json.dumps({"ok": True, "networks": sorted(seen.values(), key=lambda n: -n["signal"])}, ensure_ascii=False))'
+}
+
+hotspot_on() {
+    [ "$(active_wifi)" = "$AP_CON" ] && return 0
+    # NetworkManager's shared mode hands out addresses with dnsmasq: without it the hotspot is useless - leave the radio alone
+    command -v dnsmasq >/dev/null || { echo "dnsmasq-base not installed: no hotspot on this board" >&2; return 1; }
+    do_scan_live > "$SCAN" 2>/dev/null || true             # the radio cannot scan while it is an access point: keep a list
+    nmcli connection delete "$AP_CON" >/dev/null 2>&1
+    nmcli connection add type wifi ifname "$IF" con-name "$AP_CON" autoconnect no ssid "$AP_SSID" \
+        802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv4.addresses 10.42.0.1/24 \
+        wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$AP_PASS" >/dev/null && nmcli connection up "$AP_CON" >/dev/null
+}
+
+case "${1:-}" in
+  boot)
+    for _ in $(seq 1 "$BOOT_WAIT"); do
+        c="$(active_wifi)"
+        if [ -n "$c" ] && [ "$c" != "$AP_CON" ]; then note "client at boot" "$c"; exit 0; fi
+        sleep 1
+    done
+    if hotspot_on; then note "no Wi-Fi at boot: hotspot $AP_SSID" "$AP_SSID"; else note "hotspot failed to start" "$AP_SSID"; exit 1; fi ;;
+  status)
+    c="$(active_wifi)"
+    mode=none; [ -n "$c" ] && mode=client; [ "$c" = "$AP_CON" ] && mode=hotspot
+    last="null"; [ -f "$STATE" ] && last="$(cat "$STATE")"
+    printf '{"ok": true, "mode": "%s", "ssid": %s, "ip": %s, "eth_ip": %s, "hotspot_ssid": %s, "hotspot_ip": "10.42.0.1", "hostname": %s, "last": %s}\n' \
+        "$mode" "$(jstr "${c:-}")" "$(jstr "$(ip4 "$IF")")" "$(jstr "$(ip4 eth0)")" "$(jstr "$AP_SSID")" "$(jstr "$(hostname)")" "$last" ;;
+  scan)
+    if [ "$(active_wifi)" = "$AP_CON" ] && [ -f "$SCAN" ]; then cat "$SCAN"; else do_scan_live; fi ;;
+  hotspot-on)
+    if hotspot_on; then note "hotspot on" "$AP_SSID"; echo '{"ok": true}'; else echo '{"ok": false, "error": "hotspot failed"}'; exit 1; fi ;;
+  hotspot-off)
+    nmcli connection down "$AP_CON" >/dev/null 2>&1; note "hotspot off" ""; echo '{"ok": true}' ;;
+  connect)
+    ssid="${2:-}"; pw="${3:-}"
+    if [ -z "$ssid" ] || [ "${#ssid}" -gt 32 ]; then echo '{"ok": false, "error": "SSID must be 1..32 characters"}'; exit 1; fi
+    if [ -n "$pw" ] && { [ "${#pw}" -lt 8 ] || [ "${#pw}" -gt 63 ]; }; then echo '{"ok": false, "error": "password must be 8..63 characters"}'; exit 1; fi
+    prev="$(active_wifi)"; [ "$prev" = "$AP_CON" ] && prev=""     # the Wi-Fi we are on now (to go back to on failure)
+    note "connecting" "$ssid"
+    nmcli connection down "$AP_CON" >/dev/null 2>&1
+    sleep 2
+    nmcli device wifi rescan ifname "$IF" >/dev/null 2>&1; sleep 4
+    if [ -n "$pw" ]; then out="$(nmcli --wait 40 device wifi connect "$ssid" password "$pw" ifname "$IF" 2>&1)"
+    else out="$(nmcli --wait 40 device wifi connect "$ssid" ifname "$IF" 2>&1)"; fi
+    if [ "$(active_wifi)" = "$ssid" ]; then
+        note "connected, ip $(ip4 "$IF")" "$ssid"; echo '{"ok": true}'
+    else
+        [ "$ssid" != "$prev" ] && nmcli connection delete "$ssid" >/dev/null 2>&1   # a wrong password must not stay saved
+        # back where we were: the previous Wi-Fi if there was one (12-02: a board without dnsmasq has no hotspot to fall
+        # back to - it would be left with no network at all), else the hotspot
+        if [ -n "$prev" ]; then nmcli connection up "$prev" >/dev/null 2>&1 || hotspot_on; else hotspot_on; fi
+        note "could not join: $out" "$ssid"; echo "{\"ok\": false, \"error\": $(jstr "$out")}"; exit 1
+    fi ;;
+  *)
+    sed -n '2,16p' "$0"; exit 2 ;;
+esac

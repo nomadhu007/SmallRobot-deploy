@@ -1,0 +1,917 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>小人形 腰腿控制台</title>
+<style>
+  :root { --bg:#f4f5f7; --fg:#1b1f24; --card:#fff; --line:#d9dde3; --ok:#1f9d55; --warn:#d97706; --bad:#dc2626; --btn:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171c; --fg:#e6e8eb; --card:#1e2329; --line:#333a44; } }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font: 15px/1.4 system-ui, "Microsoft YaHei", sans-serif; padding:12px 16px 24px; }
+  h1 { font-size:18px; margin:0 0 8px; display:flex; justify-content:space-between; align-items:center; }
+  h2 { font-size:15px; margin:0 0 6px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  button { flex:1 1 0; min-width:90px; min-height:52px; border:0; border-radius:10px; background:var(--btn); color:#fff; font-size:16px; font-weight:600; }
+  button.sec { background:#64748b; } button.bad { background:var(--bad); } button.ok { background:var(--ok); } button.warn { background:var(--warn); }
+  button.sm { min-height:34px; min-width:0; font-size:13px; padding:0 8px; flex:0 0 auto; }
+  button:active { filter:brightness(.85); } button:disabled { opacity:.45; }
+  .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; max-width:360px; margin:0 auto; }
+  .pad button { min-height:68px; font-size:20px; }
+  .pad .mid { background:var(--bad); }
+  .stat { font-size:13px; } .stat b { font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; } td, th { padding:3px 4px; border-bottom:1px solid var(--line); text-align:right; } th:first-child, td:first-child { text-align:left; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:13px; color:#fff; background:#64748b; }
+  .pill.stand { background:var(--ok); } .pill.off { background:#64748b; } .pill.hold { background:var(--warn); } .pill.crouch { background:var(--btn); } .pill.manual { background:#7c3aed; } .pill.policy { background:#0e7490; }
+  .alarm { color:var(--bad); font-weight:600; font-size:13px; }
+  .hot { color:var(--bad); } .warm { color:var(--warn); } .good { color:var(--ok); font-weight:600; }
+  label { font-size:13px; display:flex; align-items:center; gap:6px; }
+  input[type=number] { width:70px; padding:4px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  .small { font-size:12px; opacity:.75; }
+  .tabs { display:flex; gap:4px; margin-bottom:12px; border-bottom:2px solid var(--line); }
+  .tabs button { flex:1 1 0; min-width:0; padding:0 2px; font-size:14px; line-height:1.15; min-height:44px; border-radius:10px 10px 0 0; background:transparent; color:var(--fg); font-weight:600; opacity:.6; }   /* 11-08: the global 90 px min-width made 5 tabs 482 px wide on a 390 px phone and pushed the whole page sideways */
+  .tabs button.active { background:var(--card); opacity:1; border:1px solid var(--line); border-bottom-color:var(--card); margin-bottom:-2px; }
+  .tab { display:none; } .tab.active { display:block; }
+  .jrow td { white-space:nowrap; } .jbtns { display:flex; gap:3px; justify-content:flex-end; flex-wrap:wrap; }
+  pre.log { max-height:200px; overflow:auto; background:#111; color:#ddd; padding:6px; margin-top:6px; font-size:12px; }
+  .banner { border:2px solid var(--bad); border-radius:10px; padding:8px; margin-bottom:10px; }
+  /* 11-17 battery gauge (3S 18650 pack) */
+  h1 { flex-wrap:wrap; gap:6px; }
+  .hright { display:flex; align-items:center; gap:8px; margin-left:auto; }
+  @media (max-width:520px) { .batt .bv { display:none; } }   /* phone width: percentage only (the header must not widen the page) */
+  .batt { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; white-space:nowrap; }
+  .batt .bar { position:relative; width:34px; height:15px; border:2px solid currentColor; border-radius:3px; }
+  .batt .bar::after { content:''; position:absolute; right:-5px; top:3px; width:3px; height:5px; background:currentColor; border-radius:0 1px 1px 0; }
+  .batt .fill { position:absolute; left:1px; top:1px; bottom:1px; border-radius:1px; background:currentColor; }
+  .batt.good { color:var(--ok); } .batt.warm { color:var(--warn); } .batt.hot { color:var(--bad); } .batt.none { color:#94a3b8; }
+</style>
+</head>
+<body>
+<h1>小人形 · 腰腿控制台 <span class="hright"><select id="langsel" title="语言" style="min-height:28px;font-size:13px"></select><span id="batt" class="batt none" title="电量：等待舵机电压读数"><span class="bar"><span class="fill" style="width:0"></span></span><span class="txt">—</span><span class="bv"></span></span><span id="mode" class="pill off">off</span></span></h1>
+<div id="fault"></div>
+<div id="alarms"></div>
+
+<div class="tabs">
+  <button id="tab_drive" class="active" onclick="showTab('drive')">遥控</button>
+  <button id="tab_joints" onclick="showTab('joints')">关节</button>
+  <button id="tab_calib" onclick="showTab('calib')">标定</button>
+  <button id="tab_status" onclick="showTab('status')">状态</button>
+  <button id="tab_setup" onclick="showTab('setup')">新舵机·机型</button>
+</div>
+
+<!-- ================================================================ 遥控 -->
+<div class="tab active" id="drive">
+<div class="card">
+  <div class="row">
+    <button class="ok" onclick="mode('stand')">上力 · 站立</button>
+    <button onclick="mode('crouch')">蹲下</button>
+    <button onclick="armDance()" title="站立时播放手臂舞蹈（先点“上力 · 站立”）；走路时不能跳">手臂舞</button>
+    <select id="dancesel" style="max-width:110px"></select>
+    <button class="sec" onclick="post('/api/dance/stop', {})">停手臂舞</button>
+    <button id="policybtn" onclick="mode('policy')" title="RL 策略行走：先过渡到策略站姿，再由网络接管全部关节">RL 行走</button>
+    <button class="warn" onclick="mode('hold')">冻结</button>
+    <button class="sec" onclick="torqueOff()">卸力</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="bad" style="min-height:60px" onclick="estop()">急 停（停止动作，保持姿态）</button>
+  </div>
+  <div class="small" style="margin-top:6px">卸力前先蹲下并扶住机器人；急停不卸力，舵机继续锁住当前姿态。</div>
+  <div class="small" id="imu" style="margin-top:6px">IMU：—</div>
+</div>
+<div class="card" id="modelcard">
+  <div id="curmodel" style="font-size:17px;font-weight:700;margin-bottom:8px">正在使用：—</div>
+  <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">
+    <b>行走模型</b>
+    <select id="modelsel" style="flex:1;min-width:220px;min-height:40px"></select>
+    <button id="modelbtn" onclick="selectModel()">切换</button>
+  </div>
+  <div id="modelmsg" style="margin-top:6px;font-weight:600"></div>
+  <div class="small" id="modelinfo" style="margin-top:6px">—</div>
+  <div class="small" style="margin-top:4px">只列 ✅ 真机验证过 和 🕒 待真机验证 的模型。下拉框只是"选"，要点「切换」并看到绿色"已切换"才算换过去，以最上面「正在使用」为准；RL 行走中不能切换，先点「站立」。切换后点「RL 行走」生效，重启后保持。</div>
+</div>
+<div class="card">
+  <div id="walktimer" style="border-radius:10px;padding:10px;margin-bottom:8px;background:#eceff1;color:#263238;text-align:center">
+    <div><span id="wt_dir" style="font-size:20px;font-weight:600">未行走</span>
+      <span id="wt_sec" style="font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;margin:0 6px">0.0</span>秒</div>
+    <div class="small" style="margin-top:4px">目标
+      <select id="wt_goal" style="min-height:32px"><option>10</option><option>20</option><option selected>30</option><option>60</option><option>120</option></select> 秒（到点变绿+震动+提示音）
+      · 本轮 RL 累计行走 <b id="wt_total">0.0</b> 秒 <button class="sec" style="min-height:28px;padding:2px 8px" onclick="wtReset()">清零</button></div>
+    <div class="small" id="wt_last" style="margin-top:2px"></div>
+  </div>
+  <div class="pad">
+    <button onclick="hold(0.6,0.5)">↖</button><button onclick="hold(1,0)">▲ 前进</button><button onclick="hold(0.6,-0.5)">↗</button>
+    <button onclick="holdTurn(1)">◀ 左转</button><button class="mid" onclick="release()">■ 停</button><button onclick="holdTurn(-1)">右转 ▶</button>
+    <button onclick="hold(-0.6,0.5)">↙</button><button onclick="hold(-1,0)">▼ 后退</button><button onclick="hold(-0.6,-0.5)">↘</button>
+    <button class="side" onclick="hold(0,0,1)">⇐ 左移</button><span class="side"></span><button class="side" onclick="hold(0,0,-1)">右移 ⇒</button>
+  </div>
+  <div class="small" style="text-align:center;margin-top:6px" id="drivenote">按住按钮才走（每 0.3 s 续命一次，松开/断网 0.8 s 内自动停）。第一次按会先花 2.5 秒蹲到行走姿态再迈步，松开 1.5 秒后站回站姿。</div>
+  <div class="row" style="margin-top:8px">
+    <label>速度 <input id="speed" type="range" min="0.1" max="1" step="0.05" value="0.4" style="flex:1" oninput="$('#speedv').textContent=this.value"></label> <b id="speedv">0.4</b> <span id="speedmps" class="muted" style="margin-left:8px"></span>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <label class="small">关节限速 °/s <input id="jslim" type="number" min="29" max="270" step="5" value="270" style="width:70px"></label>
+    <button class="sec" onclick="setSpeedLimit()">应用</button>
+    <span class="small" id="jslimnow"></span>
+  </div>
+  <div class="small">速度滑块 × 模型最高速度（2 号机模型 0.09 m/s）= 行走速度：0.3 ≈ 0.027 m/s。关节限速 = 每个关节目标每秒最多变多少度，调小动作更柔、晃得小；默认 270（舵机空载极限），慢走先试 90。改了马上生效并存到板上，重启保留。</div>
+</div>
+<div class="card six">
+  <h2>表演动作 <span class="small" id="actionstate"></span></h2>
+  <div class="row">
+    <button onclick="kick('R', 0)">右腿踢</button><button onclick="kick('L', 0)">左腿踢</button>
+    <button onclick="kick('R', 15)">右腿踢 + 转身</button><button onclick="kick('L', -15)">左腿踢 + 转身</button>
+    <button class="warn" onclick="stopAction()">停止动作（安全收腿）</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    跳舞：<button onclick="dance('groove')">律动 18 s</button><button onclick="dance('robot')">机器人舞 16 s</button>
+    <button onclick="dance('steps')">踏点 44 s</button><button onclick="dance('kungfu')">功夫 33 s</button>
+    <label>速度 <select id="tempo"><option value="0.8">慢</option><option value="1" selected>正常</option><option value="1.2">快</option></select></label>
+    <label>幅度 <select id="dsize"><option value="0.6">小</option><option value="1" selected>正常</option></select></label>
+  </div>
+  <div class="small" style="margin-top:6px">先「上力·站立」并站稳。跳舞也是同样的安全规则（停止 = 抬着的脚先落地再回中）；舞里的手臂动作要装上手臂才有，只有腿时只跳腿的部分。动作：蹲到行走姿态 → 重心移到支撑脚 → 抬腿 → 收膝 → 踢出 → 收回落地 → 重心移回，约 8 秒。做动作时遥控方向键不起作用。「停止动作」不会让它单脚停住：抬着的脚先落回地面再移回重心。负载/温度报警会自动这样收腿。第一次在真机上做请吊着或扶着。</div>
+</div>
+<div class="card" id="voicecard">
+  <h2>语音聊天 <span class="small" id="voicestate">（未连接）</span></h2>
+  <div class="row">
+    <button onclick="voice('/start', {lang: $('#vlang').value})">开始聊天</button>
+    <button class="sec" onclick="voice('/stop', {})">停止</button>
+    <label>语言 <select id="vlang"><option value="zh" selected>中文</option><option value="en">English</option><option value="th">ไทย</option></select></label>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <input id="vsay" placeholder="不说话也能试：打一句话让它回答" style="flex:1">
+    <button onclick="voice('/say', {text: $('#vsay').value})">让它回答</button>
+  </div>
+  <div class="small" id="voicelast"></div>
+  <div class="small">机器人的麦克风和音箱（USB 声卡）。点「开始聊天」才开始听（云端识别按时长计费，不用就点停止）；它说话时不听，说完再听。回答走阿里百炼 qwen-flash，幽默人设。</div>
+</div>
+<div class="card" id="camcard">
+  <h2>拍照 · 图像识别 <span class="small" id="camstate"></span></h2>
+  <div class="row">
+    <button onclick="camPhoto()">拍照</button>
+    <button onclick="camLook(false)">识别</button>
+    <button class="sec" onclick="camLook(true)">识别并说出来</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <input id="camq" placeholder="可以问具体问题，比如：桌上有几个杯子？（不填就描述画面）" style="flex:1">
+  </div>
+  <div id="camresult" style="margin-top:6px"></div>
+  <img id="camimg" alt="" style="width:100%;max-width:640px;margin-top:6px;display:none;border-radius:6px">
+  <div class="small" id="camlist" style="margin-top:4px"></div>
+  <div class="small">头上的 USB 双目摄像头，拍左眼 1280×720，照片存在机器人上（最多留 300 张，旧的自动删掉）。识别走阿里百炼 qwen3-vl-plus，每次约 4~6 秒、按次计费；不填问题就描述画面，「识别并说出来」用上面语音聊天选的语言说。语音聊天时说「小二，你看到了什么」「小二，拍张照」「小二，这是什么」也会拍照并回答。</div>
+</div>
+<div class="card">
+  <h2>步态参数</h2>
+  <div class="row" id="params"></div>
+  <div class="row" style="margin-top:8px"><button class="sec" onclick="sendParams()">应用参数</button></div>
+</div>
+<div class="card" id="trialcard">
+  <div class="row" style="align-items:center;gap:8px">
+    <b style="flex:1">测试记录</b>
+    <button class="sm sec" onclick="loadTrials()">刷新</button>
+  </div>
+  <div id="trials" style="margin-top:6px">读取中…</div>
+  <div class="small" style="margin-top:4px">每次进入「RL 行走」算一条，从板上日志自动统计（脚本测试和手动测试都算），最新在上，15 秒自动刷新。行走 = 有前进/转向指令的秒数；按指令约 X m = 指令速度 × 行走秒（板上没有测距，实际走得更少）；转向 = 身体航向变化（正 = 左转，负 = 右转）；晃动 = 前后左右角速度 RMS（°/s，安静走路约 25~30，超过 35 黄、45 红）；倾斜超过 35° 记为摔倒；中途断电（日志突然中断）默认算失败；自动判定不对时（比如电源线被扯掉但没倒）点「标成功 / 标失败」，以人工判定为准。</div>
+</div>
+</div>
+
+<!-- ================================================================ 关节 -->
+<div class="tab" id="joints">
+<div class="card">
+  <h2>复位 <span class="small" id="manualstate"></span></h2>
+  <div class="row">
+    <button class="ok" onclick="ensureManual()">进入手动（上力，保持当前姿态）</button>
+    <button onclick="resetTo('zero')">复位：全部伸直 0°</button>
+    <button onclick="resetTo('stand')">复位：站姿</button>
+    <button onclick="resetTo('crouch')">复位：蹲姿</button>
+    <button class="sec" onclick="torqueOff()">卸力</button>
+  </div>
+  <div class="small" style="margin-top:6px">进入手动 = 先把目标位写成当前位再上力，不甩腿。复位和下面所有按钮发的都是<b>绝对角度</b>，关节以 ≤60°/s 走过去；超出限位自动夹到限位。</div>
+</div>
+<div class="card">
+  <h2>保存姿态 <span class="small" id="posestate"></span></h2>
+  <div class="row">
+    <button class="ok" onclick="savePose('stand')">把当前姿态存为「站姿」</button>
+    <button class="ok" onclick="savePose('crouch')">把当前姿态存为「蹲姿」</button>
+    <button class="sec" onclick="clearPose()">恢复默认姿态</button>
+  </div>
+  <div class="small" style="margin-top:6px">在手动模式里用下面的按钮把机器人摆好，再点存。存的站姿就是遥控页「上力·站立」和这里「复位：站姿」去的姿态，行走也在它基础上摆腿；蹲姿同理。存在板上 config/poses.json，重启不丢。</div>
+  <div class="small" id="posetable"></div>
+</div>
+<div class="card">
+  <h2>逐关节到位自检</h2>
+  <div class="row">
+    <button class="warn" onclick="selfTest()">开始自检（每关节 站姿 → +25° → 站姿 → −25° → 站姿）</button>
+    <button class="bad" onclick="stopSelfTest()">停止</button>
+    <label>幅度° <input id="st_amp" type="number" value="25" step="5"></label>
+  </div>
+  <div class="small" style="margin-top:6px">只动一个关节、其余保持。每步等到舵机读数到位（误差 &lt;2°）或 4 秒超时，记录误差和用时。<b>舵机读数到位但肢体没转够 = 舵盘打滑</b>，这个只有眼睛能看出来，自检时请盯着对应肢体。</div>
+  <table id="selftest" style="margin-top:6px"><thead><tr><th>关节</th><th>+幅度 误差°</th><th>−幅度 误差°</th><th>回 home 误差°</th><th>用时 s</th><th>判定</th></tr></thead><tbody></tbody></table>
+</div>
+<div class="card">
+  <h2>单关节控制</h2>
+  <table id="manualtab"><thead><tr><th>关节</th><th>目标°</th><th>实际°</th><th>误差°</th><th>负载%</th><th>绝对角度按钮</th></tr></thead><tbody></tbody></table>
+  <div class="small">「±10 / ±30」= 在当前目标上加减后下发（页面算好）；「0°」「home」「下限」「上限」直接去那个绝对角。误差 = 目标 − 实际（舵机读数）。</div>
+</div>
+</div>
+
+<!-- ================================================================ 标定 -->
+<div class="tab" id="calib">
+<div class="card" id="calibcard">
+  <h2>标定 <span class="small" id="calibstate"></span></h2>
+  <div class="small">所有标定操作都要先 <b>卸力</b>（模式 off）。动舵机的操作都带负载/温度守护，超限全部舵机立刻卸力。每次记录 home / 测范围 / 恢复 都会把上一份存档，保留最近 3 份。</div>
+  <div class="banner small" style="border-color:var(--warn)"><b>零点标定只做一次、两个按钮只选一个：</b>机器人现在是伸直的就点左边，现在是蹲着的 home 站姿就点右边。<b>两个都点等于把同一个姿态先记成 0° 再改记成 home，前一次就作废了</b>（11-01 18:27 发生过）。零点一变，「关节」页存的站姿/蹲姿会自动清掉，要重存。</div>
+  <div class="row" style="margin-top:8px">
+    <button onclick="calibHome('straight')">记录零点：现在是伸直姿态（每个关节 0°）</button>
+    <button onclick="calibHome('home')">记录零点：现在是 home 站姿（髋 −20/膝 40/踝 −20，偏航/滚转 0）</button>
+    <button class="sec" onclick="calibSnapshot()">存档当前标定</button>
+    <button class="sec" onclick="capi('/api/calib/relax')">全部松力</button>
+  </div>
+  <div class="small">伸直姿态 = 大腿/小腿/脚一条直线、两脚平行、脚底垂直小腿（每个关节 0°）。home 姿态 = 髋 −20° / 膝 +40° / 踝 −20°、髋滚转 0°，两腿一样。<b>12 关节腿另外两个关节两种姿态都是 0°：髋偏航 0 = 脚尖朝正前、两脚平行；踝滚转 0 = 脚底板左右水平，贴平桌面。</b></div>
+  <table class="small" style="width:100%;margin-top:8px" id="calibtab">
+    <thead><tr><th>关节</th><th>home tick</th><th>方向</th><th>范围 (°)</th><th>手动标端点</th><th>点动核方向</th><th>自动测</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="row" style="margin-top:8px">
+    <button class="warn" onclick="calibRange()">自动测勾选关节的范围（慢速，碰到阻力就停）</button>
+    <button class="bad" onclick="post('/api/calib/stop')">停止</button>
+    <button class="sec" onclick="if(confirm(L('清除勾选关节的实测范围，回到设计限位？'))) capi('/api/calib/range_clear', {joints:[...document.querySelectorAll('#calibtab input[type=checkbox]:checked')].map(c=>c.value)})">清除实测范围</button>
+    <label class="small">速度 tick/s <input id="r_speed" type="number" value="120" style="width:60px"></label>
+    <label class="small">接触负载 % <input id="r_contact" type="number" value="30" style="width:50px"></label>
+  </div>
+  <div class="small">自动测：其余关节上力保持不动，被测关节慢慢转到设计极限外 5°，负载 ≥接触值就记为端点（回退 2°）；≥60 % 全部卸力、不写入。机器人要吊着脚悬空或平躺，脚不能顶着桌面。</div>
+  <pre class="log small" id="caliblog"></pre>
+  <div id="calibhist" class="small"></div>
+</div>
+<div class="card" id="armcalibcard">
+  <h2>手臂 · 头 · 夹爪 <span class="small" id="armcalibstate"></span></h2>
+  <div class="small">这些舵机不在走路的模型里，只保持零位。和腿一样要先 <b>卸力</b>。点动只给这一个舵机上力：转 10° → 停一下 → 转回原位 → 卸力，带负载/温度保护。“前、外、左”都按<b>机器人自己</b>的方向（你站在它背后看）。</div>
+  <div class="row" style="margin-top:8px">
+    <button onclick="if(confirm(L('手臂自然下垂、头朝正前、夹爪合上，现在的姿势记成这 9 个舵机的零位？'))) capi('/api/arms/home', {}).then(pollArmsCalib)">记录零位：现在的姿势（手臂下垂、头朝前、夹爪合上）</button>
+  </div>
+  <table class="small" style="width:100%;margin-top:8px" id="armcalibtab">
+    <thead><tr><th>舵机</th><th>零位 tick</th><th>点动核方向</th><th>+10° 应为</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+</div>
+
+<!-- ================================================================ 新舵机 / 机型 -->
+<div class="tab" id="setup">
+<div class="card">
+  <h2>机型 <span class="small" id="robotstate"></span></h2>
+  <div class="banner small" id="robotdetect" style="display:none"></div>
+  <div class="row" id="robotlist"></div>
+  <div class="row" style="margin-top:6px"><button class="sec" onclick="detectRobot()">重新识别关节（按总线上应答的舵机自动选 8/12 关节）</button></div>
+  <div class="small" style="margin-top:6px"><b>开机自动识别</b>：服务每次启动先探测舵机 ID，12 只（1~10、19、20）全应答就跑 12 关节程序，只有 1~8 应答就跑 8 关节程序；舵机电源没开、或新关节只应答了一部分（线没插好）时<b>不切换</b>，这里会写出缺哪几只。先开主板后开舵机电源的话，开好电源点「重新识别」。每个机型的标定和站姿/蹲姿分开保存（config/per_robot/），切回来自动恢复。<br>切换机型 = 换控制器用的机器人描述（关节数、腿的几何、步态）。只能在<b>卸力</b>时切；切换前自动存档 calib.json / poses.json / 机型文件到 config/calib_history/，已存的站姿/蹲姿清掉（几何变了），服务约 5 秒后自己重启，页面会断一下再连上。<b>装好新腿再切 12 关节</b>；切回 8 关节同样一键。</div>
+</div>
+<div class="card">
+  <h2>准备新舵机（一次一只）</h2>
+  <div class="banner small" style="border-color:var(--warn)"><b>新舵机出厂都是 1 号，和左髋滚转（1 号）撞号。</b>做之前：先在「遥控」页卸力，把机器人那根总线从 FE-URT-1 上拔下来，<b>只把这一只新舵机插到 FE-URT-1</b>，12 V 电源开着。做完拔下它，换下一只；四只都做完再把机器人的总线插回去。</div>
+  <div class="row" style="margin-top:8px">
+    <label>改成 ID <select id="newid">
+      <option value="9">9 = 左髋偏航 L_hip_yaw</option><option value="10">10 = 右髋偏航 R_hip_yaw</option>
+      <option value="19">19 = 左踝滚转 L_ankle_roll</option><option value="20">20 = 右踝滚转 R_ankle_roll</option>
+    </select></label>
+    <label class="small">或其他 <input id="newid_custom" type="number" min="1" max="253" style="width:60px" placeholder="—"></label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="sec" onclick="scanBus()">扫描总线（看现在接着哪些舵机）</button>
+    <button class="warn" onclick="prepServo()">准备这只新舵机</button>
+    <label class="small"><input id="prep_center" type="checkbox"> 转到中位（只在舵机<b>还没装上机身</b>时勾；装好的舵机转起来会撞机器人）</label>
+  </div>
+  <div class="small" style="margin-top:6px">「准备」依次做：确认总线上<b>只有一只</b>、是 STS3215 的 12 V 版 → 改 ID（探测新 ID 确认）→ 过压上限改 13.0 V（出厂 12.0 V，12 V 电源一上就报错，09-14 吃过亏）→ 固件保护 60 °C / 过载 80 % 1 秒卸力 → 位置偏移清零 →（只有勾了「转到中位」才）上力慢慢转到中位 2048 → 卸力；默认不勾，全程不上力。每一步写完都回读核对，负载/温度超限立刻卸力。<br><b>舵机还没装时</b>勾上「转到中位」，做完马上装舵盘：舵机保持在中位，把对应关节摆在 0°（髋偏航：脚尖朝正前；踝滚转：脚底水平）再把舵盘/叉臂扣上去，这样零点就在舵机行程正中。</div>
+  <table class="small" id="scantab" style="margin-top:8px"><thead><tr><th>ID</th><th>型号</th><th>电压</th><th>温度</th><th>位置</th><th>过压上限</th><th>温度保护</th><th>过载%</th><th>力矩</th><th>判定</th></tr></thead><tbody></tbody></table>
+  <pre class="log small" id="setuplog"></pre>
+</div>
+<div class="card">
+  <h2>装好新腿后的顺序</h2>
+  <ol class="small">
+    <li>四只新舵机按上面逐只准备好、装好舵盘，总线全部接回。</li>
+    <li>重启服务（或上面点「重新识别关节」），12 只全应答会自动切到 <b>12dof</b>；没切的话看上面黄框写的缺哪几只。</li>
+    <li>「新舵机·机型」页点「扫描总线」：应该看到 1~10、19、20 共 12 只，过压上限都是 13.0 V。</li>
+    <li>机器人吊起来、卸力，摆<b>伸直姿态</b>（两脚平行朝前、脚底水平），到「标定」页点<b>一次</b>「记录零点：伸直」。</li>
+    <li>「标定」页每个新关节点 +10° 看方向，和「正向应为」不一致就点「翻转」（偏航、踝滚转共 4 个；旧 8 个方向是实测过的）。</li>
+    <li>勾选全部关节「自动测范围」（吊着、脚不碰东西）。</li>
+    <li>「关节」页「复位：站姿」→ 放到桌面 → 「遥控」页「上力·站立」→ 先按住「▲ 前进」把速度拉到 0.3 试走，再逐步加。</li>
+  </ol>
+</div>
+</div>
+
+<!-- ================================================================ 状态 -->
+<div class="tab" id="status">
+<div class="card" id="wifiCard">
+  <h2>网络</h2>
+  <div class="stat small" id="wifiStatus">读取中…</div>
+  <div class="row" style="margin-top:6px"><button class="sec" onclick="wifiScan()">扫描附近 WiFi</button> <select id="wifiList" onchange="document.getElementById('wifiSsid').value=this.value"></select></div>
+  <div class="row" style="margin-top:6px"><input id="wifiSsid" placeholder="WiFi 名称" style="width:11em"> <input id="wifiPw" type="password" placeholder="WiFi 密码" style="width:11em"> <button onclick="wifiConnect()">连接这个 WiFi</button></div>
+  <div class="small" style="margin-top:6px">机器人开机后 40 秒内连不上已知 WiFi，会自己开热点。手机连上这个热点，打开 http://10.42.0.1:8090 就是本页。在这里连上家里的 WiFi 后热点会关闭：手机连回家里的 WiFi，再打开 http://主机名.local:8090。连接失败时热点会自动回来，这里会显示原因。</div>
+  <div class="row" style="margin-top:6px"><button class="sec" onclick="wifiHotspot(true)">改用热点</button></div>
+</div>
+<div class="card">
+  <div class="stat" id="summary">连接中…</div>
+</div>
+<div class="card">
+  <table id="jointsTable"><thead><tr><th>关节</th><th>目标°</th><th>实际°</th><th>温度</th><th>负载%</th><th>电压</th><th>力矩</th></tr></thead><tbody></tbody></table>
+</div>
+</div>
+
+<script>
+// 11-30 three languages (中文 / English / ไทย), same rules as the creator site (webapp/static/i18n.js): ?lang=zh|en|th >
+// last choice (localStorage 'lang') > phone language > 中文.  Keys are the Chinese text itself, so 中文 shows exactly the
+// original page.  Static text is translated once here, before the main script binds any handler; script strings go
+// through the L() function with {var} placeholders.  Data from the board (model labels, fault texts, detect reasons) is shown as it comes.
+const I18N = {"网络": ["Network", "เครือข่าย"],"读取中…": ["Loading…", "กำลังโหลด…"],"扫描附近 WiFi": ["Scan nearby Wi-Fi", "สแกน Wi-Fi ใกล้เคียง"],"WiFi 名称": ["Wi-Fi name", "ชื่อ Wi-Fi"],"WiFi 密码": ["Wi-Fi password", "รหัสผ่าน Wi-Fi"],"连接这个 WiFi": ["Join this Wi-Fi", "เชื่อมต่อ Wi-Fi นี้"],"改用热点": ["Switch to hotspot", "เปลี่ยนเป็นฮอตสปอต"],"机器人开机后 40 秒内连不上已知 WiFi，会自己开热点。手机连上这个热点，打开 http://10.42.0.1:8090 就是本页。在这里连上家里的 WiFi 后热点会关闭：手机连回家里的 WiFi，再打开 http://主机名.local:8090。连接失败时热点会自动回来，这里会显示原因。": ["If the robot finds no known Wi-Fi within 40 s of power-on, it opens its own hotspot. Join it with a phone and open http://10.42.0.1:8090 - this page. Joining your Wi-Fi here closes the hotspot: put the phone back on your Wi-Fi and open http://<hostname>.local:8090. If joining fails, the hotspot comes back and the reason shows here.", "ถ้าหุ่นยนต์หา Wi-Fi ที่รู้จักไม่เจอภายใน 40 วินาทีหลังเปิดเครื่อง จะเปิดฮอตสปอตเอง ใช้โทรศัพท์เชื่อมต่อแล้วเปิด http://10.42.0.1:8090 คือหน้านี้ เมื่อเชื่อมต่อ Wi-Fi บ้านที่นี่ ฮอตสปอตจะปิด: ให้โทรศัพท์กลับไปใช้ Wi-Fi บ้าน แล้วเปิด http://<ชื่อเครื่อง>.local:8090 ถ้าเชื่อมต่อไม่สำเร็จ ฮอตสปอตจะกลับมาและแสดงสาเหตุที่นี่"],"网络设置不可用：{e}": ["Network setup unavailable: {e}", "ตั้งค่าเครือข่ายไม่ได้: {e}"],"热点模式：手机连 WiFi「{ap}」，打开 http://10.42.0.1:8090": ["Hotspot mode: join Wi-Fi “{ap}” and open http://10.42.0.1:8090", "โหมดฮอตสปอต: เชื่อมต่อ Wi-Fi “{ap}” แล้วเปิด http://10.42.0.1:8090"],"已连接 WiFi「{s}」，地址 {ip}，也可以打开 http://{h}.local:8090": ["On Wi-Fi “{s}”, address {ip}; also http://{h}.local:8090", "เชื่อมต่อ Wi-Fi “{s}” แล้ว ที่อยู่ {ip} หรือเปิด http://{h}.local:8090"],"没有连接 WiFi": ["No Wi-Fi connection", "ไม่ได้เชื่อมต่อ Wi-Fi"],"有线 {ip}": ["wired {ip}", "สาย LAN {ip}"],"上次：{t} {r}": ["last: {t} {r}", "ล่าสุด: {t} {r}"],"扫描中…": ["Scanning…", "กำลังสแกน…"],"（选一个）": ["(pick one)", "(เลือกหนึ่ง)"],"先填 WiFi 名称": ["Enter the Wi-Fi name first", "กรอกชื่อ Wi-Fi ก่อน"],"机器人会离开热点去连「{s}」。连上后热点消失：请把手机连回这个 WiFi，再打开 http://{h}.local:8090。连不上热点会自动回来。继续？": ["The robot will leave the hotspot and join “{s}”. Once it does, the hotspot disappears: put the phone on that Wi-Fi and open http://{h}.local:8090. If it cannot join, the hotspot comes back. Continue?", "หุ่นยนต์จะออกจากฮอตสปอตไปเชื่อมต่อ “{s}” เมื่อเชื่อมต่อแล้วฮอตสปอตจะหายไป: ให้โทรศัพท์เชื่อมต่อ Wi-Fi นั้นแล้วเปิด http://{h}.local:8090 ถ้าเชื่อมต่อไม่ได้ ฮอตสปอตจะกลับมา ดำเนินการต่อ?"],"正在连接「{s}」…": ["Joining “{s}”…", "กำลังเชื่อมต่อ “{s}”…"],"切到热点后，当前连接会断开，手机要改连机器人的热点。继续？": ["Switching to the hotspot drops this connection; the phone then has to join the robot's hotspot. Continue?", "เมื่อเปลี่ยนเป็นฮอตสปอต การเชื่อมต่อนี้จะหลุด โทรศัพท์ต้องเชื่อมต่อฮอตสปอตของหุ่นยนต์ ดำเนินการต่อ?"],"小人形 腰腿控制台": ["Mini Humanoid Leg Console","คอนโซลควบคุมขาหุ่นยนต์ฮิวแมนนอยด์จิ๋ว"],"小人形 · 腰腿控制台": ["Mini Humanoid · Leg Console","หุ่นยนต์ฮิวแมนนอยด์จิ๋ว · คอนโซลควบคุมขา"],"电量：等待舵机电压读数": ["Battery: waiting for servo voltage","แบตเตอรี่: รอค่าแรงดันจากเซอร์โว"],"电量：没有舵机电压读数": ["Battery: no servo voltage reading","แบตเตอรี่: ไม่มีค่าแรงดันจากเซอร์โว"],"遥控": ["Drive","ควบคุม"],"关节": ["Joints","ข้อต่อ"],"标定": ["Calibrate","สอบเทียบ"],"状态": ["Status","สถานะ"],"新舵机·机型": ["New servo · Model","เซอร์โวใหม่ · รุ่น"],"语言": ["Language","ภาษา"],"上力 · 站立": ["Torque on · Stand","เปิดแรงบิด · ยืน"],"蹲下": ["Crouch","ย่อตัว"],"手臂舞": ["Arm dance","เต้นแขน"],"站立时播放手臂舞蹈（先点“上力 · 站立”）；走路时不能跳": ["Plays an arm dance while standing (press “Torque on · Stand” first); not while walking","เล่นท่าเต้นแขนขณะยืน (กด “เปิดแรงบิด · ยืน” ก่อน) เต้นขณะเดินไม่ได้"],"停手臂舞": ["Stop arm dance","หยุดเต้นแขน"],"RL 行走": ["RL walk","เดินด้วย RL"],"RL 策略行走：先过渡到策略站姿，再由网络接管全部关节": ["RL policy walking: moves to the policy stance first, then the network takes over all joints","เดินด้วยนโยบาย RL: เปลี่ยนเข้าท่ายืนของนโยบายก่อน แล้วโครงข่ายจะควบคุมข้อต่อทั้งหมด"],"冻结": ["Freeze","หยุดนิ่ง"],"卸力": ["Torque off","ปลดแรงบิด"],"急 停（停止动作，保持姿态）": ["EMERGENCY STOP (stop motion, hold pose)","หยุดฉุกเฉิน (หยุดการเคลื่อนไหว คงท่าไว้)"],"卸力前先蹲下并扶住机器人；急停不卸力，舵机继续锁住当前姿态。": ["Crouch and hold the robot before Torque off. Emergency stop keeps torque on: the servos stay locked in the current pose.","ก่อนปลดแรงบิดให้ย่อตัวและจับหุ่นยนต์ไว้ การหยุดฉุกเฉินไม่ปลดแรงบิด เซอร์โวจะล็อกท่าปัจจุบันไว้"],"IMU：—": ["IMU: —","IMU: —"],"正在使用：—": ["In use: —","กำลังใช้: —"],"行走模型": ["Walking model","โมเดลการเดิน"],"切换": ["Switch","สลับ"],"只列 ✅ 真机验证过 和 🕒 待真机验证 的模型。下拉框只是\"选\"，要点「切换」并看到绿色\"已切换\"才算换过去，以最上面「正在使用」为准；RL 行走中不能切换，先点「站立」。切换后点「RL 行走」生效，重启后保持。": ["Only ✅ robot-verified and 🕒 awaiting-robot-test models are listed. The drop-down only selects: press “Switch” and wait for the green “Switched” — the “In use” line at the top is what counts. You cannot switch during RL walking; press “Stand” first. After switching, press “RL walk” to use it; the choice survives a restart.","แสดงเฉพาะโมเดล ✅ ทดสอบกับหุ่นจริงแล้ว และ 🕒 รอทดสอบกับหุ่นจริง รายการเลือกเป็นแค่ “เลือก” ต้องกด “สลับ” และเห็นข้อความสีเขียว “สลับแล้ว” จึงถือว่าเปลี่ยนแล้ว ให้ยึดบรรทัด “กำลังใช้” ด้านบนเป็นหลัก ระหว่างเดินด้วย RL สลับไม่ได้ ให้กด “ยืน” ก่อน หลังสลับให้กด “เดินด้วย RL” จึงมีผล และยังคงอยู่หลังรีสตาร์ท"],"未行走": ["Not walking","ยังไม่เดิน"],"秒": ["s","วินาที"],"目标": ["Goal","เป้าหมาย"],"秒（到点变绿+震动+提示音） · 本轮 RL 累计行走": ["s (turns green + vibrates + beeps when reached) · RL walking total this session","วินาที (ถึงแล้วจะเป็นสีเขียว + สั่น + มีเสียง) · เวลาเดินด้วย RL รวมรอบนี้"],"清零": ["Reset","ล้าง"],"▲ 前进": ["▲ Forward","▲ เดินหน้า"],"◀ 左转": ["◀ Turn left","◀ เลี้ยวซ้าย"],"■ 停": ["■ Stop","■ หยุด"],"右转 ▶": ["Turn right ▶","เลี้ยวขวา ▶"],"▼ 后退": ["▼ Back","▼ ถอยหลัง"],"⇐ 左移": ["⇐ Step left","⇐ เดินข้างซ้าย"],"右移 ⇒": ["Step right ⇒","เดินข้างขวา ⇒"],"按住按钮才走（每 0.3 s 续命一次，松开/断网 0.8 s 内自动停）。第一次按会先花 2.5 秒蹲到行走姿态再迈步，松开 1.5 秒后站回站姿。": ["It only walks while you hold a button (renewed every 0.3 s; it stops within 0.8 s when released or the network drops). The first press spends 2.5 s crouching to the walking pose before stepping; 1.5 s after release it stands back up.","จะเดินเฉพาะเมื่อกดปุ่มค้างไว้ (ต่ออายุทุก 0.3 วินาที ปล่อยหรือเน็ตหลุดจะหยุดเองภายใน 0.8 วินาที) กดครั้งแรกจะใช้ 2.5 วินาทีย่อเข้าท่าเดินก่อนก้าว ปล่อยแล้ว 1.5 วินาทีจะกลับไปท่ายืน"],"速度": ["Speed","ความเร็ว"],"关节限速 °/s": ["Joint speed limit °/s","จำกัดความเร็วข้อต่อ °/s"],"应用": ["Apply","ใช้"],"速度滑块 × 模型最高速度（2 号机模型 0.09 m/s）= 行走速度：0.3 ≈ 0.027 m/s。关节限速 = 每个关节目标每秒最多变多少度，调小动作更柔、晃得小；默认 270（舵机空载极限），慢走先试 90。改了马上生效并存到板上，重启保留。": ["Speed slider × the model's top speed (Robot No. 2 models 0.09 m/s) = walking speed: 0.3 ≈ 0.027 m/s. Joint speed limit = how many degrees per second each joint target may change; lower is softer with less sway. Default 270 (the servo's no-load limit); for slow walking try 90 first. Takes effect at once, saved on the board, kept after a restart.","แถบความเร็ว × ความเร็วสูงสุดของโมเดล (โมเดลหุ่นหมายเลข 2 คือ 0.09 m/s) = ความเร็วเดิน: 0.3 ≈ 0.027 m/s จำกัดความเร็วข้อต่อ = เป้าหมายของแต่ละข้อต่อเปลี่ยนได้สูงสุดกี่องศาต่อวินาที ค่าน้อยจะนุ่มนวลและโยกน้อยลง ค่าเริ่มต้น 270 (ขีดจำกัดของเซอร์โวขณะไม่มีโหลด) เดินช้าให้ลอง 90 ก่อน มีผลทันทีและบันทึกไว้บนบอร์ด รีสตาร์ทแล้วยังอยู่"],"表演动作": ["Show moves","ท่าแสดง"],"右腿踢": ["Right kick","เตะขาขวา"],"左腿踢": ["Left kick","เตะขาซ้าย"],"右腿踢 + 转身": ["Right kick + turn","เตะขาขวา + หมุนตัว"],"左腿踢 + 转身": ["Left kick + turn","เตะขาซ้าย + หมุนตัว"],"停止动作（安全收腿）": ["Stop move (legs down safely)","หยุดท่า (เก็บขาอย่างปลอดภัย)"],"跳舞：": ["Dance:","เต้น:"],"律动 18 s": ["Groove 18 s","กรูฟ 18 s"],"机器人舞 16 s": ["Robot dance 16 s","ท่าหุ่นยนต์ 16 s"],"踏点 44 s": ["Steps 44 s","ย่ำเท้า 44 s"],"功夫 33 s": ["Kung fu 33 s","กังฟู 33 s"],"慢": ["Slow","ช้า"],"正常": ["Normal","ปกติ"],"快": ["Fast","เร็ว"],"幅度": ["Size","ขนาดท่า"],"小": ["Small","เล็ก"],"先「上力·站立」并站稳。跳舞也是同样的安全规则（停止 = 抬着的脚先落地再回中）；舞里的手臂动作要装上手臂才有，只有腿时只跳腿的部分。动作：蹲到行走姿态 → 重心移到支撑脚 → 抬腿 → 收膝 → 踢出 → 收回落地 → 重心移回，约 8 秒。做动作时遥控方向键不起作用。「停止动作」不会让它单脚停住：抬着的脚先落回地面再移回重心。负载/温度报警会自动这样收腿。第一次在真机上做请吊着或扶着。": ["Press “Torque on · Stand” first and let it settle. Dances follow the same safety rule (stop = the lifted foot lands first, then back to centre); the arm parts of a dance need the arms fitted — with legs only, only the leg part plays. Kick: crouch to the walking pose → shift weight onto the support foot → lift the leg → tuck the knee → kick → bring it back down → shift the weight back, about 8 s. The direction pad does nothing during a move. “Stop move” never leaves it on one foot: the lifted foot lands first, then the weight moves back. Load / temperature alarms retract the leg the same way. The first time on the real robot, hang it or hold it.","กด “เปิดแรงบิด · ยืน” ก่อนแล้วรอให้ยืนนิ่ง การเต้นใช้กฎความปลอดภัยเดียวกัน (หยุด = เท้าที่ยกอยู่ลงพื้นก่อนแล้วจึงกลับกลาง) ท่าแขนในการเต้นต้องติดตั้งแขนก่อน ถ้ามีแต่ขาจะเต้นเฉพาะส่วนขา ท่าเตะ: ย่อเข้าท่าเดิน → ถ่ายน้ำหนักไปเท้าที่รับน้ำหนัก → ยกขา → พับเข่า → เตะออก → เก็บขาลงพื้น → ถ่ายน้ำหนักกลับ ประมาณ 8 วินาที ระหว่างทำท่า ปุ่มทิศทางใช้ไม่ได้ “หยุดท่า” จะไม่ทิ้งให้ยืนขาเดียว เท้าที่ยกอยู่จะลงพื้นก่อนแล้วจึงถ่ายน้ำหนักกลับ สัญญาณเตือนโหลด/อุณหภูมิจะเก็บขาแบบเดียวกันโดยอัตโนมัติ ครั้งแรกบนหุ่นจริงให้แขวนหรือจับไว้"],"语音聊天": ["Voice chat","แชทด้วยเสียง"],"（未连接）": ["(not connected)","(ยังไม่เชื่อมต่อ)"],"开始聊天": ["Start chat","เริ่มแชท"],"停止": ["Stop","หยุด"],"不说话也能试：打一句话让它回答": ["No mic needed: type a sentence and it answers","ไม่ต้องพูดก็ลองได้: พิมพ์ประโยคให้มันตอบ"],"让它回答": ["Ask it","ให้มันตอบ"],"机器人的麦克风和音箱（USB 声卡）。点「开始聊天」才开始听（云端识别按时长计费，不用就点停止）；它说话时不听，说完再听。回答走阿里百炼 qwen-flash，幽默人设。": ["The robot's microphone and speaker (USB sound card). It only listens after “Start chat” (cloud recognition is billed by the minute — press Stop when done); it does not listen while speaking. Answers come from Alibaba Bailian qwen-flash with a humorous persona.","ไมโครโฟนและลำโพงของหุ่นยนต์ (การ์ดเสียง USB) จะเริ่มฟังหลังกด “เริ่มแชท” เท่านั้น (การรู้จำเสียงบนคลาวด์คิดค่าบริการตามเวลา ไม่ใช้ให้กดหยุด) ระหว่างพูดจะไม่ฟัง พูดจบแล้วจึงฟังต่อ คำตอบมาจาก Alibaba Bailian qwen-flash บุคลิกตลกขบขัน"],"步态参数": ["Gait parameters","พารามิเตอร์การเดิน"],"应用参数": ["Apply parameters","ใช้พารามิเตอร์"],"测试记录": ["Test log","บันทึกการทดสอบ"],"刷新": ["Refresh","รีเฟรช"],"读取中…": ["Loading…","กำลังโหลด…"],"每次进入「RL 行走」算一条，从板上日志自动统计（脚本测试和手动测试都算），最新在上，15 秒自动刷新。行走 = 有前进/转向指令的秒数；按指令约 X m = 指令速度 × 行走秒（板上没有测距，实际走得更少）；转向 = 身体航向变化（正 = 左转，负 = 右转）；晃动 = 前后左右角速度 RMS（°/s，安静走路约 25~30，超过 35 黄、45 红）；倾斜超过 35° 记为摔倒；中途断电（日志突然中断）默认算失败；自动判定不对时（比如电源线被扯掉但没倒）点「标成功 / 标失败」，以人工判定为准。": ["Each entry into “RL walk” is one record, computed from the board log (script and manual tests both count), newest first, refreshed every 15 s. Walk = seconds with a forward / turn command; ≈ X m by command = command speed × walking seconds (the board cannot measure distance; the real distance is shorter); Turn = change of body heading (+ = left, − = right); Sway = pitch / roll rate RMS (°/s; quiet walking ≈ 25–30, yellow above 35, red above 45); a tilt beyond 35° counts as a fall; a power cut mid-run (the log stops suddenly) counts as a failure by default. When the automatic verdict is wrong (e.g. the power lead was pulled out but it did not fall), press “Mark OK / Mark failed” — the human verdict wins.","ทุกครั้งที่เข้า “เดินด้วย RL” นับเป็นหนึ่งรายการ คำนวณอัตโนมัติจากล็อกบนบอร์ด (นับทั้งการทดสอบด้วยสคริปต์และด้วยมือ) ล่าสุดอยู่บน รีเฟรชทุก 15 วินาที เดิน = จำนวนวินาทีที่มีคำสั่งเดินหน้า/เลี้ยว ประมาณ X m ตามคำสั่ง = ความเร็วตามคำสั่ง × วินาทีที่เดิน (บอร์ดวัดระยะไม่ได้ ระยะจริงจะน้อยกว่า) เลี้ยว = การเปลี่ยนทิศของลำตัว (บวก = ซ้าย ลบ = ขวา) โยก = RMS ความเร็วเชิงมุมหน้า-หลัง/ซ้าย-ขวา (°/s เดินนิ่ง ๆ ประมาณ 25~30 เกิน 35 เป็นสีเหลือง เกิน 45 เป็นสีแดง) เอียงเกิน 35° นับว่าล้ม ไฟดับกลางทาง (ล็อกหยุดกะทันหัน) นับเป็นล้มเหลวโดยค่าเริ่มต้น ถ้าการตัดสินอัตโนมัติผิด (เช่น สายไฟหลุดแต่ไม่ล้ม) ให้กด “ทำเครื่องหมายสำเร็จ / ล้มเหลว” โดยยึดการตัดสินของคนเป็นหลัก"],"复位": ["Reset","รีเซ็ต"],"进入手动（上力，保持当前姿态）": ["Manual mode (torque on, hold current pose)","โหมดมือ (เปิดแรงบิด คงท่าปัจจุบัน)"],"复位：全部伸直 0°": ["Reset: all straight 0°","รีเซ็ต: เหยียดตรงทั้งหมด 0°"],"复位：站姿": ["Reset: stand pose","รีเซ็ต: ท่ายืน"],"复位：蹲姿": ["Reset: crouch pose","รีเซ็ต: ท่าย่อ"],"进入手动 = 先把目标位写成当前位再上力，不甩腿。复位和下面所有按钮发的都是<b>绝对角度</b>，关节以 ≤60°/s 走过去；超出限位自动夹到限位。": ["Manual mode = the targets are set to the current positions before torque goes on, so the legs do not jerk. Reset and every button below send <b>absolute angles</b>; the joints move there at ≤60°/s; values beyond a limit are clamped to it.","โหมดมือ = ตั้งเป้าหมายเป็นตำแหน่งปัจจุบันก่อนแล้วจึงเปิดแรงบิด ขาจะไม่สะบัด ปุ่มรีเซ็ตและทุกปุ่มด้านล่างส่ง<b>มุมสัมบูรณ์</b> ข้อต่อจะเคลื่อนไปที่ ≤60°/s ค่าที่เกินขีดจำกัดจะถูกตัดไว้ที่ขีดจำกัด"],"保存姿态": ["Save pose","บันทึกท่า"],"把当前姿态存为「站姿」": ["Save current pose as “stand”","บันทึกท่าปัจจุบันเป็น “ท่ายืน”"],"把当前姿态存为「蹲姿」": ["Save current pose as “crouch”","บันทึกท่าปัจจุบันเป็น “ท่าย่อ”"],"恢复默认姿态": ["Restore default poses","คืนค่าท่าเริ่มต้น"],"在手动模式里用下面的按钮把机器人摆好，再点存。存的站姿就是遥控页「上力·站立」和这里「复位：站姿」去的姿态，行走也在它基础上摆腿；蹲姿同理。存在板上 config/poses.json，重启不丢。": ["In manual mode, pose the robot with the buttons below, then save. The saved stand pose is where “Torque on · Stand” on the Drive tab and “Reset: stand pose” here go, and walking swings the legs around it; the same for crouch. Stored on the board in config/poses.json, kept after a restart.","ในโหมดมือ ใช้ปุ่มด้านล่างจัดท่าหุ่นยนต์ แล้วกดบันทึก ท่ายืนที่บันทึกคือท่าที่ “เปิดแรงบิด · ยืน” ในแท็บควบคุม และ “รีเซ็ต: ท่ายืน” ตรงนี้จะไป การเดินก็แกว่งขาจากท่านี้ ท่าย่อก็เช่นกัน เก็บบนบอร์ดที่ config/poses.json รีสตาร์ทแล้วไม่หาย"],"逐关节到位自检": ["Per-joint reach self-test","ทดสอบตัวเองทีละข้อต่อ"],"开始自检（每关节 站姿 → +25° → 站姿 → −25° → 站姿）": ["Start self-test (each joint: stand → +25° → stand → −25° → stand)","เริ่มทดสอบตัวเอง (ทีละข้อต่อ: ท่ายืน → +25° → ท่ายืน → −25° → ท่ายืน)"],"幅度°": ["Amplitude °","แอมพลิจูด °"],"只动一个关节、其余保持。每步等到舵机读数到位（误差 &lt;2°）或 4 秒超时，记录误差和用时。<b>舵机读数到位但肢体没转够 = 舵盘打滑</b>，这个只有眼睛能看出来，自检时请盯着对应肢体。": ["Moves one joint at a time, the others hold. Each step waits until the servo reading arrives (error &lt;2°) or 4 s time out, and records the error and time. <b>Servo reading arrived but the limb did not turn far enough = the horn is slipping</b> — only your eyes can see that, so watch the limb during the test.","ขยับทีละหนึ่งข้อต่อ ข้อต่ออื่นคงไว้ แต่ละขั้นรอจนค่าที่เซอร์โวอ่านได้ถึงเป้า (คลาดเคลื่อน &lt;2°) หรือหมดเวลา 4 วินาที แล้วบันทึกค่าคลาดเคลื่อนและเวลา <b>ค่าเซอร์โวถึงเป้าแต่แขนขาหมุนไม่พอ = ฮอร์นลื่น</b> ซึ่งมองเห็นได้ด้วยตาเท่านั้น ระหว่างทดสอบให้ดูแขนขาที่เกี่ยวข้อง"],"+幅度 误差°": ["+amp error °","คลาดเคลื่อน +แอมพลิจูด °"],"−幅度 误差°": ["−amp error °","คลาดเคลื่อน −แอมพลิจูด °"],"回 home 误差°": ["back-home error °","คลาดเคลื่อนกลับ home °"],"用时 s": ["time s","เวลา s"],"判定": ["Verdict","ผลตัดสิน"],"单关节控制": ["Single-joint control","ควบคุมทีละข้อต่อ"],"目标°": ["Target °","เป้าหมาย °"],"实际°": ["Actual °","จริง °"],"误差°": ["Error °","คลาดเคลื่อน °"],"负载%": ["Load %","โหลด %"],"绝对角度按钮": ["Absolute-angle buttons","ปุ่มมุมสัมบูรณ์"],"「±10 / ±30」= 在当前目标上加减后下发（页面算好）；「0°」「home」「下限」「上限」直接去那个绝对角。误差 = 目标 − 实际（舵机读数）。": ["“±10 / ±30” = added to the current target and sent (computed by the page); “0°”, “Stand”, “Min”, “Max” go straight to that absolute angle. Error = target − actual (servo reading).","“±10 / ±30” = บวก/ลบจากเป้าหมายปัจจุบันแล้วส่ง (หน้าเว็บคำนวณให้) “0°” “ท่ายืน” “ต่ำสุด” “สูงสุด” ไปที่มุมสัมบูรณ์นั้นโดยตรง คลาดเคลื่อน = เป้าหมาย − จริง (ค่าที่เซอร์โวอ่านได้)"],"所有标定操作都要先 <b>卸力</b>（模式 off）。动舵机的操作都带负载/温度守护，超限全部舵机立刻卸力。每次记录 home / 测范围 / 恢复 都会把上一份存档，保留最近 3 份。": ["Every calibration step needs <b>torque off</b> first (mode off). Anything that moves a servo is guarded by load / temperature: beyond the limit every servo goes limp at once. Each record-home / range / restore archives the previous calibration; the last 3 are kept.","การสอบเทียบทุกขั้นต้อง<b>ปลดแรงบิด</b>ก่อน (โหมด off) การทำงานที่ขยับเซอร์โวมีการเฝ้าระวังโหลด/อุณหภูมิ เกินขีดจำกัดจะปลดแรงบิดเซอร์โวทั้งหมดทันที ทุกครั้งที่บันทึก home / วัดช่วง / กู้คืน จะเก็บสำเนาก่อนหน้าไว้ เก็บล่าสุด 3 ชุด"],"<b>零点标定只做一次、两个按钮只选一个：</b>机器人现在是伸直的就点左边，现在是蹲着的 home 站姿就点右边。<b>两个都点等于把同一个姿态先记成 0° 再改记成 home，前一次就作废了</b>（11-01 18:27 发生过）。零点一变，「关节」页存的站姿/蹲姿会自动清掉，要重存。": ["<b>Zero calibration is done once, with ONE of the two buttons:</b> if the robot is straight now press the left one; if it is in the crouched home pose press the right one. <b>Pressing both records the same pose first as 0° and then as home, and the first record is lost</b> (happened 11-01 18:27). When the zero changes, the stand / crouch poses saved on the Joints tab are cleared and must be saved again.","<b>สอบเทียบจุดศูนย์ทำครั้งเดียว และกดเพียงปุ่มเดียวจากสองปุ่ม:</b> ถ้าตอนนี้หุ่นเหยียดตรงให้กดปุ่มซ้าย ถ้าอยู่ในท่า home แบบย่อให้กดปุ่มขวา <b>ถ้ากดทั้งสองปุ่ม ท่าเดียวกันจะถูกบันทึกเป็น 0° ก่อนแล้วเปลี่ยนเป็น home ครั้งแรกจะใช้ไม่ได้</b> (เคยเกิดเมื่อ 11-01 18:27) เมื่อจุดศูนย์เปลี่ยน ท่ายืน/ท่าย่อที่บันทึกในแท็บข้อต่อจะถูกล้าง ต้องบันทึกใหม่"],"记录零点：现在是伸直姿态（每个关节 0°）": ["Record zero: robot is straight now (every joint 0°)","บันทึกจุดศูนย์: ตอนนี้อยู่ในท่าเหยียดตรง (ทุกข้อต่อ 0°)"],"记录零点：现在是 home 站姿（髋 −20/膝 40/踝 −20，偏航/滚转 0）": ["Record zero: robot is in the home stance now (hip −20 / knee 40 / ankle −20, yaw / roll 0)","บันทึกจุดศูนย์: ตอนนี้อยู่ในท่ายืน home (สะโพก −20/เข่า 40/ข้อเท้า −20 หัน/เอียง 0)"],"存档当前标定": ["Archive current calibration","เก็บสำเนาการสอบเทียบปัจจุบัน"],"全部松力": ["All limp","ปล่อยแรงทั้งหมด"],"伸直姿态 = 大腿/小腿/脚一条直线、两脚平行、脚底垂直小腿（每个关节 0°）。home 姿态 = 髋 −20° / 膝 +40° / 踝 −20°、髋滚转 0°，两腿一样。<b>12 关节腿另外两个关节两种姿态都是 0°：髋偏航 0 = 脚尖朝正前、两脚平行；踝滚转 0 = 脚底板左右水平，贴平桌面。</b>": ["Straight pose = thigh / shank / foot in one line, feet parallel, sole perpendicular to the shank (every joint 0°). Home pose = hip −20° / knee +40° / ankle −20°, hip roll 0°, both legs the same. <b>On the 12-joint legs the two extra joints are 0° in both poses: hip yaw 0 = toes straight ahead, feet parallel; ankle roll 0 = sole level left-to-right, flat on the table.</b>","ท่าเหยียดตรง = ต้นขา/หน้าแข้ง/เท้าเป็นเส้นตรง เท้าสองข้างขนานกัน ฝ่าเท้าตั้งฉากกับหน้าแข้ง (ทุกข้อต่อ 0°) ท่า home = สะโพก −20° / เข่า +40° / ข้อเท้า −20° สะโพกเอียง 0° ขาทั้งสองเหมือนกัน <b>ขาแบบ 12 ข้อต่อ มีอีกสองข้อต่อที่เป็น 0° ในทั้งสองท่า: สะโพกหัน 0 = ปลายเท้าชี้ตรงไปข้างหน้า เท้าขนานกัน; ข้อเท้าเอียง 0 = ฝ่าเท้าได้ระดับซ้ายขวา วางราบกับโต๊ะ</b>"],"方向": ["Direction","ทิศทาง"],"范围 (°)": ["Range (°)","ช่วง (°)"],"手动标端点": ["Mark ends by hand","กำหนดปลายด้วยมือ"],"点动核方向": ["Jog to check direction","ขยับเพื่อตรวจทิศ"],"自动测": ["Auto","วัดอัตโนมัติ"],"自动测勾选关节的范围（慢速，碰到阻力就停）": ["Auto-measure the range of ticked joints (slow, stops at resistance)","วัดช่วงของข้อต่อที่เลือกอัตโนมัติ (ช้า หยุดเมื่อเจอแรงต้าน)"],"清除实测范围": ["Clear measured ranges","ล้างช่วงที่วัดได้"],"清除勾选关节的实测范围，回到设计限位？": ["Clear the measured ranges of the ticked joints and go back to the design limits?","ล้างช่วงที่วัดได้ของข้อต่อที่เลือก และกลับไปใช้ขีดจำกัดจากการออกแบบ?"],"速度 tick/s": ["Speed tick/s","ความเร็ว tick/s"],"接触负载 %": ["Contact load %","โหลดเมื่อสัมผัส %"],"自动测：其余关节上力保持不动，被测关节慢慢转到设计极限外 5°，负载 ≥接触值就记为端点（回退 2°）；≥60 % 全部卸力、不写入。机器人要吊着脚悬空或平躺，脚不能顶着桌面。": ["Auto: the other joints hold with torque on, the measured joint turns slowly to 5° beyond its design limit; load ≥ the contact value marks the end (backed off 2°); ≥60 % drops all torque and writes nothing. Hang the robot with the feet in the air or lay it flat — the feet must not press on the table.","วัดอัตโนมัติ: ข้อต่ออื่นเปิดแรงบิดคงไว้ ข้อต่อที่วัดจะหมุนช้า ๆ ไปเกินขีดจำกัดออกแบบ 5° เมื่อโหลด ≥ ค่าสัมผัสจะบันทึกเป็นปลาย (ถอยกลับ 2°) ถ้า ≥60 % จะปลดแรงบิดทั้งหมดและไม่บันทึก ต้องแขวนหุ่นให้เท้าลอยหรือวางนอนราบ เท้าต้องไม่ดันโต๊ะ"],"机型": ["Robot model","รุ่นหุ่นยนต์"],"重新识别关节（按总线上应答的舵机自动选 8/12 关节）": ["Re-detect joints (choose 8 / 12 joints from the servos answering on the bus)","ตรวจข้อต่อใหม่ (เลือก 8/12 ข้อต่ออัตโนมัติตามเซอร์โวที่ตอบบนบัส)"],"<b>开机自动识别</b>：服务每次启动先探测舵机 ID，12 只（1~10、19、20）全应答就跑 12 关节程序，只有 1~8 应答就跑 8 关节程序；舵机电源没开、或新关节只应答了一部分（线没插好）时<b>不切换</b>，这里会写出缺哪几只。先开主板后开舵机电源的话，开好电源点「重新识别」。每个机型的标定和站姿/蹲姿分开保存（config/per_robot/），切回来自动恢复。<br>切换机型 = 换控制器用的机器人描述（关节数、腿的几何、步态）。只能在<b>卸力</b>时切；切换前自动存档 calib.json / poses.json / 机型文件到 config/calib_history/，已存的站姿/蹲姿清掉（几何变了），服务约 5 秒后自己重启，页面会断一下再连上。<b>装好新腿再切 12 关节</b>；切回 8 关节同样一键。": ["<b>Auto-detect at start-up</b>: every time the service starts it probes the servo IDs; if all 12 (1–10, 19, 20) answer it runs the 12-joint program, if only 1–8 answer the 8-joint program. If the servo power is off, or the new joints only partly answer (a loose cable), it does <b>not switch</b> and shows here which are missing. If you power the board before the servos, press “Re-detect” once the servo power is on. Calibration and stand / crouch poses are kept per model (config/per_robot/) and come back when you switch back.<br>Switching model = changing the robot description the controller uses (joint count, leg geometry, gait). Only with <b>torque off</b>; before switching, calib.json / poses.json / the model file are archived to config/calib_history/, the saved stand / crouch poses are cleared (the geometry changed), the service restarts itself after about 5 s and the page reconnects. <b>Switch to 12 joints only after the new legs are fitted</b>; switching back to 8 joints is one click too.","<b>ตรวจอัตโนมัติตอนเปิดเครื่อง</b>: ทุกครั้งที่บริการเริ่มจะตรวจ ID เซอร์โวก่อน ถ้าตอบครบ 12 ตัว (1~10, 19, 20) จะรันโปรแกรม 12 ข้อต่อ ถ้าตอบเฉพาะ 1~8 จะรันโปรแกรม 8 ข้อต่อ ถ้าไฟเซอร์โวยังไม่เปิด หรือข้อต่อใหม่ตอบเพียงบางส่วน (สายเสียบไม่แน่น) จะ<b>ไม่สลับ</b> และจะแสดงตรงนี้ว่าขาดตัวไหน ถ้าเปิดบอร์ดก่อนเปิดไฟเซอร์โว เปิดไฟแล้วให้กด “ตรวจข้อต่อใหม่” การสอบเทียบและท่ายืน/ท่าย่อของแต่ละรุ่นเก็บแยกกัน (config/per_robot/) สลับกลับมาจะคืนค่าเอง<br>สลับรุ่น = เปลี่ยนคำอธิบายหุ่นยนต์ที่ตัวควบคุมใช้ (จำนวนข้อต่อ รูปทรงขา การเดิน) สลับได้เฉพาะตอน<b>ปลดแรงบิด</b> ก่อนสลับจะเก็บสำเนา calib.json / poses.json / ไฟล์รุ่น ไว้ที่ config/calib_history/ ท่ายืน/ท่าย่อที่บันทึกไว้จะถูกล้าง (รูปทรงเปลี่ยน) บริการจะรีสตาร์ทเองในประมาณ 5 วินาที หน้าเว็บจะหลุดแล้วเชื่อมต่อใหม่ <b>ติดตั้งขาใหม่ก่อนแล้วจึงสลับเป็น 12 ข้อต่อ</b> สลับกลับเป็น 8 ข้อต่อก็กดครั้งเดียวเช่นกัน"],"准备新舵机（一次一只）": ["Prepare a new servo (one at a time)","เตรียมเซอร์โวใหม่ (ทีละตัว)"],"<b>新舵机出厂都是 1 号，和左髋滚转（1 号）撞号。</b>做之前：先在「遥控」页卸力，把机器人那根总线从 FE-URT-1 上拔下来，<b>只把这一只新舵机插到 FE-URT-1</b>，12 V 电源开着。做完拔下它，换下一只；四只都做完再把机器人的总线插回去。": ["<b>New servos all ship as ID 1, which clashes with the left hip roll (ID 1).</b> Before you start: torque off on the Drive tab, unplug the robot's bus from the FE-URT-1, <b>plug only this one new servo into the FE-URT-1</b>, 12 V supply on. When done, unplug it and do the next; after all four, plug the robot's bus back in.","<b>เซอร์โวใหม่ทุกตัวออกจากโรงงานเป็น ID 1 ซึ่งชนกับสะโพกเอียงซ้าย (ID 1)</b> ก่อนเริ่ม: ปลดแรงบิดในแท็บควบคุม ถอดบัสของหุ่นยนต์ออกจาก FE-URT-1 <b>เสียบเฉพาะเซอร์โวใหม่ตัวนี้เข้ากับ FE-URT-1</b> เปิดไฟ 12 V ไว้ เสร็จแล้วถอดออกแล้วทำตัวถัดไป ครบทั้งสี่ตัวแล้วจึงเสียบบัสของหุ่นยนต์กลับ"],"改成 ID": ["Set ID to","เปลี่ยนเป็น ID"],"9 = 左髋偏航 L_hip_yaw": ["9 = left hip yaw L_hip_yaw","9 = สะโพกหันซ้าย L_hip_yaw"],"10 = 右髋偏航 R_hip_yaw": ["10 = right hip yaw R_hip_yaw","10 = สะโพกหันขวา R_hip_yaw"],"19 = 左踝滚转 L_ankle_roll": ["19 = left ankle roll L_ankle_roll","19 = ข้อเท้าเอียงซ้าย L_ankle_roll"],"20 = 右踝滚转 R_ankle_roll": ["20 = right ankle roll R_ankle_roll","20 = ข้อเท้าเอียงขวา R_ankle_roll"],"或其他": ["or other","หรืออื่น"],"扫描总线（看现在接着哪些舵机）": ["Scan bus (which servos are connected)","สแกนบัส (ดูว่าต่อเซอร์โวตัวไหนอยู่)"],"准备这只新舵机": ["Prepare this new servo","เตรียมเซอร์โวใหม่ตัวนี้"],"转到中位（只在舵机": ["Turn to centre (tick only while the servo is","หมุนไปตำแหน่งกลาง (ติ๊กเฉพาะเมื่อเซอร์โว"],"还没装上机身": ["not yet fitted to the body","ยังไม่ได้ติดตั้งบนตัวหุ่น"],"时勾；装好的舵机转起来会撞机器人）": ["; a fitted servo would hit the robot when it turns)"," เซอร์โวที่ติดตั้งแล้วหมุนจะชนหุ่นยนต์)"],"「准备」依次做：确认总线上<b>只有一只</b>、是 STS3215 的 12 V 版 → 改 ID（探测新 ID 确认）→ 过压上限改 13.0 V（出厂 12.0 V，12 V 电源一上就报错，09-14 吃过亏）→ 固件保护 60 °C / 过载 80 % 1 秒卸力 → 位置偏移清零 →（只有勾了「转到中位」才）上力慢慢转到中位 2048 → 卸力；默认不勾，全程不上力。每一步写完都回读核对，负载/温度超限立刻卸力。<br><b>舵机还没装时</b>勾上「转到中位」，做完马上装舵盘：舵机保持在中位，把对应关节摆在 0°（髋偏航：脚尖朝正前；踝滚转：脚底水平）再把舵盘/叉臂扣上去，这样零点就在舵机行程正中。": ["“Prepare” does, in order: check there is <b>only one</b> servo on the bus and that it is the 12 V STS3215 → change the ID (probe the new ID to confirm) → raise the over-voltage limit to 13.0 V (the factory 12.0 V errors as soon as a 12 V supply is on — learnt 09-14) → firmware protection 60 °C / overload 80 % for 1 s drops torque → clear the position offset → (only if “Turn to centre” is ticked) torque on and slowly turn to centre 2048 → torque off; unticked by default, no torque at all. Every write is read back and checked; load / temperature beyond limits drops torque at once.<br><b>While the servo is not yet fitted</b>, tick “Turn to centre” and fit the horn right after: with the servo held at centre, put the joint at 0° (hip yaw: toes straight ahead; ankle roll: sole level) and then clip on the horn / fork, so the zero sits in the middle of the servo's travel.","“เตรียม” ทำตามลำดับ: ตรวจว่าบนบัสมี<b>เพียงตัวเดียว</b> และเป็น STS3215 รุ่น 12 V → เปลี่ยน ID (ตรวจ ID ใหม่เพื่อยืนยัน) → ตั้งขีดจำกัดแรงดันเกินเป็น 13.0 V (ค่าโรงงาน 12.0 V จะแจ้งข้อผิดพลาดทันทีเมื่อต่อไฟ 12 V เคยพลาดเมื่อ 09-14) → ตั้งการป้องกันในเฟิร์มแวร์ 60 °C / โหลดเกิน 80 % 1 วินาทีปลดแรงบิด → ล้างค่าชดเชยตำแหน่ง → (เฉพาะเมื่อติ๊ก “หมุนไปตำแหน่งกลาง”) เปิดแรงบิดแล้วหมุนช้า ๆ ไปกลาง 2048 → ปลดแรงบิด ค่าเริ่มต้นไม่ติ๊ก ไม่เปิดแรงบิดตลอดขั้นตอน ทุกขั้นเขียนแล้วอ่านกลับเพื่อตรวจ โหลด/อุณหภูมิเกินจะปลดแรงบิดทันที<br><b>ขณะที่เซอร์โวยังไม่ได้ติดตั้ง</b> ให้ติ๊ก “หมุนไปตำแหน่งกลาง” เสร็จแล้วติดฮอร์นทันที: ให้เซอร์โวอยู่ตำแหน่งกลาง จัดข้อต่อที่เกี่ยวข้องไว้ที่ 0° (สะโพกหัน: ปลายเท้าชี้ตรงไปข้างหน้า; ข้อเท้าเอียง: ฝ่าเท้าได้ระดับ) แล้วจึงสวมฮอร์น/ก้ามปู จุดศูนย์จะอยู่กลางระยะของเซอร์โว"],"型号": ["Model","รุ่น"],"电压": ["Voltage","แรงดัน"],"温度": ["Temp","อุณหภูมิ"],"位置": ["Position","ตำแหน่ง"],"过压上限": ["Over-volt limit","ขีดจำกัดแรงดันเกิน"],"温度保护": ["Temp protection","ป้องกันอุณหภูมิ"],"过载%": ["Overload %","โหลดเกิน %"],"力矩": ["Torque","แรงบิด"],"装好新腿后的顺序": ["Order after fitting the new legs","ลำดับหลังติดตั้งขาใหม่"],"四只新舵机按上面逐只准备好、装好舵盘，总线全部接回。": ["Prepare the four new servos one by one as above, fit the horns, reconnect the whole bus.","เตรียมเซอร์โวใหม่ทั้งสี่ตัวทีละตัวตามด้านบน ติดฮอร์น แล้วต่อบัสกลับทั้งหมด"],"重启服务（或上面点「重新识别关节」），12 只全应答会自动切到 <b>12dof</b>；没切的话看上面黄框写的缺哪几只。": ["Restart the service (or press “Re-detect joints” above); when all 12 answer it switches to <b>12dof</b> by itself; if not, the yellow box above says which are missing.","รีสตาร์ทบริการ (หรือกด “ตรวจข้อต่อใหม่” ด้านบน) เมื่อตอบครบ 12 ตัวจะสลับเป็น <b>12dof</b> เอง ถ้าไม่สลับ ดูกรอบสีเหลืองด้านบนว่าขาดตัวไหน"],"「新舵机·机型」页点「扫描总线」：应该看到 1~10、19、20 共 12 只，过压上限都是 13.0 V。": ["On the “New servo · Model” tab press “Scan bus”: you should see 12 servos, 1–10, 19, 20, all with a 13.0 V over-voltage limit.","ในแท็บ “เซอร์โวใหม่ · รุ่น” กด “สแกนบัส”: ควรเห็น 12 ตัว คือ 1~10, 19, 20 ทุกตัวมีขีดจำกัดแรงดันเกิน 13.0 V"],"机器人吊起来、卸力，摆<b>伸直姿态</b>（两脚平行朝前、脚底水平），到「标定」页点<b>一次</b>「记录零点：伸直」。": ["Hang the robot, torque off, put it in the <b>straight pose</b> (feet parallel, facing forward, soles level), and on the “Calibrate” tab press “Record zero: straight” <b>once</b>.","แขวนหุ่น ปลดแรงบิด จัด<b>ท่าเหยียดตรง</b> (เท้าขนานชี้ไปข้างหน้า ฝ่าเท้าได้ระดับ) แล้วในแท็บ “สอบเทียบ” กด “บันทึกจุดศูนย์: เหยียดตรง” <b>ครั้งเดียว</b>"],"「标定」页每个新关节点 +10° 看方向，和「正向应为」不一致就点「翻转」（偏航、踝滚转共 4 个；旧 8 个方向是实测过的）。": ["On the “Calibrate” tab press +10° on each new joint and check the direction; if it differs from “Positive should be”, press “Flip” (yaw and ankle roll, 4 joints; the old 8 were measured).","ในแท็บ “สอบเทียบ” กด +10° ที่ข้อต่อใหม่แต่ละตัวเพื่อดูทิศ ถ้าไม่ตรงกับ “ทิศบวกควรเป็น” ให้กด “กลับทิศ” (สะโพกหันและข้อเท้าเอียง รวม 4 ตัว ทิศของ 8 ตัวเดิมวัดแล้ว)"],"勾选全部关节「自动测范围」（吊着、脚不碰东西）。": ["Tick all joints and “auto-measure range” (hanging, feet touching nothing).","ติ๊กทุกข้อต่อแล้ว “วัดช่วงอัตโนมัติ” (แขวนไว้ เท้าไม่แตะอะไร)"],"「关节」页「复位：站姿」→ 放到桌面 → 「遥控」页「上力·站立」→ 先按住「▲ 前进」把速度拉到 0.3 试走，再逐步加。": ["“Joints” tab “Reset: stand pose” → put it on the table → “Drive” tab “Torque on · Stand” → hold “▲ Forward” with the speed at 0.3 for a first walk, then raise it step by step.","แท็บ “ข้อต่อ” กด “รีเซ็ต: ท่ายืน” → วางบนโต๊ะ → แท็บ “ควบคุม” กด “เปิดแรงบิด · ยืน” → กดค้าง “▲ เดินหน้า” โดยตั้งความเร็ว 0.3 ทดลองเดิน แล้วค่อย ๆ เพิ่ม"],"连接中…": ["Connecting…","กำลังเชื่อมต่อ…"],"左髋偏航": ["L hip yaw","สะโพกหันซ้าย"],"左髋滚转": ["L hip roll","สะโพกเอียงซ้าย"],"左髋俯仰": ["L hip pitch","สะโพกก้มเงยซ้าย"],"左膝": ["L knee","เข่าซ้าย"],"左踝俯仰": ["L ankle pitch","ข้อเท้าก้มเงยซ้าย"],"左踝滚转": ["L ankle roll","ข้อเท้าเอียงซ้าย"],"右髋偏航": ["R hip yaw","สะโพกหันขวา"],"右髋滚转": ["R hip roll","สะโพกเอียงขวา"],"右髋俯仰": ["R hip pitch","สะโพกก้มเงยขวา"],"右膝": ["R knee","เข่าขวา"],"右踝俯仰": ["R ankle pitch","ข้อเท้าก้มเงยขวา"],"右踝滚转": ["R ankle roll","ข้อเท้าเอียงขวา"],"、": [", ",", "],"（当前）": [" (current)"," (ปัจจุบัน)"],"板上没有模型清单（deploy.py --models 上传）": ["No model list on the board (upload with deploy.py --models)","ไม่มีรายการโมเดลบนบอร์ด (อัปโหลดด้วย deploy.py --models)"],"模型列表读取失败: {e}": ["Could not read the model list: {e}","อ่านรายการโมเดลไม่สำเร็จ: {e}"],"真机验证过：": ["Robot-verified: ","ทดสอบกับหุ่นจริงแล้ว: "],"待真机验证：": ["Awaiting robot test: ","รอทดสอบกับหุ่นจริง: "],"第 {n} 轮": ["iteration {n}","รอบที่ {n}"],"切换后舵机加速度 {a}": ["servo acceleration after switching {a}","ความเร่งเซอร์โวหลังสลับ {a}"],"（不改舵机加速度）": ["(servo acceleration unchanged)","(ไม่เปลี่ยนความเร่งเซอร์โว)"],"← 正在使用": ["← in use","← กำลังใช้"],"加载错误: {e}": ["load error: {e}","โหลดผิดพลาด: {e}"],"没有加载策略": ["no policy loaded","ยังไม่ได้โหลดนโยบาย"],"{run} 第 {n} 轮": ["{run} iteration {n}","{run} รอบที่ {n}"],"正在使用：": ["In use: ","กำลังใช้: "],"舵机加速度 {a}": ["servo acceleration {a}","ความเร่งเซอร์โว {a}"],"（RL 行走中）": ["(RL walking)","(กำลังเดินด้วย RL)"],"板子上没有舞蹈文件": ["No dance files on the board","ไม่มีไฟล์ท่าเต้นบนบอร์ด"],"不能跳：{e}": ["Cannot dance: {e}","เต้นไม่ได้: {e}"],"❌ 正在 RL 行走，不能切换：先点「站立」，再点「切换」": ["❌ RL walking — cannot switch: press “Stand” first, then “Switch”","❌ กำลังเดินด้วย RL สลับไม่ได้: กด “ยืน” ก่อน แล้วจึงกด “สลับ”"],"切换中…": ["Switching…","กำลังสลับ…"],"✅ 已切换到 {m}（{t}）": ["✅ Switched to {m} ({t})","✅ สลับเป็น {m} แล้ว ({t})"],"❌ 切换失败：{e}": ["❌ Switch failed: {e}","❌ สลับไม่สำเร็จ: {e}"],"板上仍是 {m}": ["the board is still on {m}","บนบอร์ดยังเป็น {m}"],"标记失败：{e}": ["Could not mark: {e}","ทำเครื่องหมายไม่สำเร็จ: {e}"],"读取失败：{e}": ["Read failed: {e}","อ่านไม่สำเร็จ: {e}"],"正在统计板上日志（第一次要一两分钟），稍后自动刷新…": ["Summarising the board logs (the first time takes a minute or two); it refreshes by itself…","กำลังสรุปล็อกบนบอร์ด (ครั้งแรกใช้เวลาหนึ่งถึงสองนาที) จะรีเฟรชเอง…"],"还没有 RL 行走记录": ["No RL walking records yet","ยังไม่มีบันทึกการเดินด้วย RL"],"✅ 成功（人工判定）": ["✅ OK (human verdict)","✅ สำเร็จ (คนตัดสิน)"],"❌ 失败（人工判定）": ["❌ Failed (human verdict)","❌ ล้มเหลว (คนตัดสิน)"],"❌ 断电（算失败）": ["❌ Power cut (counts as failed)","❌ ไฟดับ (นับว่าล้มเหลว)"],"❌ 摔倒": ["❌ Fell","❌ ล้ม"],"✅ 正常停下": ["✅ Stopped normally","✅ หยุดตามปกติ"],"正常停下": ["stopped normally","หยุดตามปกติ"],"指令 {v}": ["command {v}","คำสั่ง {v}"]," · 按指令约 {d} m": [" · ≈ {d} m by command"," · ประมาณ {d} m ตามคำสั่ง"],"判定：": ["Verdict: ","ผลตัดสิน: "],"标成功": ["Mark OK","ทำเครื่องหมายสำเร็จ"],"标失败": ["Mark failed","ทำเครื่องหมายล้มเหลว"],"恢复自动（{a}）": ["Back to automatic ({a})","กลับเป็นอัตโนมัติ ({a})"],"行走 <b>{w}</b> 秒 · {spd}{dist} · 转向 <b>{y}°</b> · 晃动 {gy} · 最大倾斜 {t}°": ["Walk <b>{w}</b> s · {spd}{dist} · turn <b>{y}°</b> · sway {gy} · max tilt {t}°","เดิน <b>{w}</b> วินาที · {spd}{dist} · เลี้ยว <b>{y}°</b> · โยก {gy} · เอียงสูงสุด {t}°"],"卸力后机器人会失去支撑，确认已经扶住？": ["After torque off the robot loses all support — are you holding it?","หลังปลดแรงบิด หุ่นยนต์จะไม่มีแรงพยุง ยืนยันว่าจับไว้แล้ว?"],"没有切到 off（当前 {m}）：{e}": ["Did not switch to off (now {m}): {e}","ไม่ได้เปลี่ยนเป็น off (ตอนนี้ {m}): {e}"],"已切 off，但这些舵机还报告力矩开着：{l}，控制器会继续重发": ["Switched to off, but these servos still report torque on: {l}; the controller keeps resending","เปลี่ยนเป็น off แล้ว แต่เซอร์โวเหล่านี้ยังรายงานว่าแรงบิดเปิดอยู่: {l} ตัวควบคุมจะส่งซ้ำต่อไป"],"左移": ["Step left","เดินข้างซ้าย"],"右移": ["Step right","เดินข้างขวา"],"左转": ["Turn left","เลี้ยวซ้าย"],"右转": ["Turn right","เลี้ยวขวา"],"前进": ["Forward","เดินหน้า"],"后退": ["Back","ถอยหลัง"],"左前进": ["Forward-left","เดินหน้าเลี้ยวซ้าย"],"右前进": ["Forward-right","เดินหน้าเลี้ยวขวา"],"左后退": ["Back-left","ถอยหลังเลี้ยวซ้าย"],"右后退": ["Back-right","ถอยหลังเลี้ยวขวา"],"上次：{d} {s} 秒": ["Last: {d} {s} s","ครั้งก่อน: {d} {s} วินาที"],"（达到目标 {g} 秒 ✅）": [" (goal {g} s reached ✅)"," (ถึงเป้าหมาย {g} วินาที ✅)"],"（目标 {g} 秒，差 {r} 秒）": [" (goal {g} s, {r} s short)"," (เป้าหมาย {g} วินาที ขาดอีก {r} วินาที)"],"已停": ["Stopped","หยุดแล้ว"],"还没启动 RL：先点「RL 行走」，等显示「网络接管」后再前进": ["RL not started: press “RL walk” and wait for “network in control” before walking","ยังไม่ได้เริ่ม RL: กด “เดินด้วย RL” แล้วรอจนขึ้น “โครงข่ายควบคุม” ก่อนจึงเดิน"],"不能开始：{e}": ["Cannot start: {e}","เริ่มไม่ได้: {e}"],"失败：{e}": ["Failed: {e}","ล้มเหลว: {e}"],"IMU 零位已记录：前倾 {x}° 左倾 {y}°（这个姿态从现在起算 0°）": ["IMU zero recorded: forward {x}°, left {y}° (this posture now counts as 0°)","บันทึกจุดศูนย์ IMU แล้ว: เอียงหน้า {x}° เอียงซ้าย {y}° (ท่านี้นับเป็น 0° ตั้งแต่นี้)"],"没生效：{e}": ["Not applied: {e}","ไม่มีผล: {e}"],"已生效 {v} °/s": ["Applied {v} °/s","มีผลแล้ว {v} °/s"],"故障锁住中，先清除故障": ["Fault latched — clear the fault first","มีข้อผิดพลาดล็อกอยู่ ให้ล้างข้อผิดพลาดก่อน"],"没能进入手动模式（当前 {m}，最近错误：{e}）": ["Could not enter manual mode (now {m}, last error: {e})","เข้าโหมดมือไม่ได้ (ตอนนี้ {m} ข้อผิดพลาดล่าสุด: {e})"],"先进入手动模式并摆好姿态": ["Enter manual mode and pose the robot first","เข้าโหมดมือและจัดท่าก่อน"],"站姿已保存": ["Stand pose saved","บันทึกท่ายืนแล้ว"],"蹲姿已保存": ["Crouch pose saved","บันทึกท่าย่อแล้ว"],"清除自定义站姿/蹲姿，回到设计默认？": ["Clear the custom stand / crouch poses and go back to the design defaults?","ล้างท่ายืน/ท่าย่อที่กำหนดเอง และกลับไปใช้ค่าเริ่มต้นจากการออกแบบ?"],"站姿": ["Stand","ท่ายืน"],"下限": ["Min","ต่ำสุด"],"上限": ["Max","สูงสุด"],"手动模式中": ["In manual mode","อยู่ในโหมดมือ"],"（当前 {m}，按任一按钮会自动进入手动）": ["(now {m}; any button enters manual mode)","(ตอนนี้ {m} กดปุ่มใดก็ได้จะเข้าโหมดมือเอง)"],"站姿：自定义 {c}": ["Stand: custom {c}","ท่ายืน: กำหนดเอง {c}"],"站姿：设计默认": ["Stand: design default","ท่ายืน: ค่าเริ่มต้นจากการออกแบบ"],"蹲姿：自定义": ["Crouch: custom","ท่าย่อ: กำหนดเอง"],"蹲姿：设计默认": ["Crouch: design default","ท่าย่อ: ค่าเริ่มต้นจากการออกแบบ"],"站姿(用)": ["Stand (used)","ท่ายืน (ใช้)"],"蹲姿(用)": ["Crouch (used)","ท่าย่อ (ใช้)"],"设计站姿": ["Design stand","ท่ายืนจากการออกแบบ"],"测试中": ["testing","กำลังทดสอบ"],"读数到位": ["reading reached","ค่าที่อ่านถึงเป้า"],"读数未到位 {w}°": ["reading not reached {w}°","ค่าที่อ่านไม่ถึงเป้า {w}°"],"自检中止：{e}": ["Self-test aborted: {e}","ยกเลิกการทดสอบตัวเอง: {e}"],"现在机器人每个关节都是伸直 0°": ["Every joint of the robot is straight at 0° now","ตอนนี้ทุกข้อต่อของหุ่นเหยียดตรงที่ 0°"],"现在机器人是 home 站姿（髋 −20/膝 40/踝 −20）": ["The robot is in the home stance now (hip −20 / knee 40 / ankle −20)","ตอนนี้หุ่นอยู่ในท่ายืน home (สะโพก −20/เข่า 40/ข้อเท้า −20)"],"，并且已卸力？只点这一个按钮，不要再点另一个。上一份标定会存档，已存的站姿/蹲姿会清掉。": [", and torque is off? Press only this button, not the other one. The previous calibration is archived; the saved stand / crouch poses are cleared."," และปลดแรงบิดแล้ว? กดเฉพาะปุ่มนี้ อย่ากดอีกปุ่ม การสอบเทียบก่อนหน้าจะถูกเก็บสำเนา ท่ายืน/ท่าย่อที่บันทึกไว้จะถูกล้าง"],"备注": ["Note","หมายเหตุ"],"手动存档": ["manual archive","เก็บสำเนาด้วยมือ"],"恢复 {n}？当前标定会先存档。": ["Restore {n}? The current calibration is archived first.","กู้คืน {n}? การสอบเทียบปัจจุบันจะถูกเก็บสำเนาก่อน"],"先勾选要测的关节": ["Tick the joints to measure first","ติ๊กข้อต่อที่จะวัดก่อน"],"自动测 {j}：其余关节会上力保持，被测关节慢速转到两端。机器人吊好了？": ["Auto-measure {j}: the other joints hold with torque on, the measured joints turn slowly to both ends. Is the robot hanging?","วัดอัตโนมัติ {j}: ข้อต่ออื่นเปิดแรงบิดคงไว้ ข้อต่อที่วัดจะหมุนช้า ๆ ไปทั้งสองปลาย แขวนหุ่นแล้วหรือยัง?"],"（要先卸力）": ["(torque off first)","(ต้องปลดแรงบิดก่อน)"],"当前：{c} {n}": ["Current: {c} {n}","ปัจจุบัน: {c} {n}"],"未标定": ["not calibrated","ยังไม่ได้สอบเทียบ"]," · 总线已交给：{p}": [" · bus handed to: {p}"," · มอบบัสให้: {p}"],"测": ["meas","วัด"],"假定": ["assumed","สมมติ"],"翻转": ["Flip","กลับทิศ"],"设计 {a}..{b}": ["design {a}..{b}","ออกแบบ {a}..{b}"],"记下限": ["Mark min","บันทึกต่ำสุด"],"记上限": ["Mark max","บันทึกสูงสุด"],"正向应为：{x}": ["Positive should be: {x}","ทิศบวกควรเป็น: {x}"],"{k} 运行中 {s}": ["{k} running {s}","{k} กำลังทำงาน {s}"],"失败：": ["failed: ","ล้มเหลว: "],"完成": ["done","เสร็จ"],"<b>最近存档（最多 3 份）：</b>": ["<b>Recent archives (up to 3):</b>","<b>สำเนาล่าสุด (สูงสุด 3 ชุด):</b>"],"恢复": ["Restore","กู้คืน"]," 无": [" none"," ไม่มี"],"标定接口失败：{e}": ["Calibration API failed: {e}","API สอบเทียบล้มเหลว: {e}"],"扫描中（约 5 秒，控制器要在卸力状态）…": ["Scanning (about 5 s; the controller must be in torque off)…","กำลังสแกน (ประมาณ 5 วินาที ตัวควบคุมต้องปลดแรงบิดอยู่)…"],"扫描失败：{e}": ["Scan failed: {e}","สแกนไม่สำเร็จ: {e}"],"7.4 V 版，不能用": ["7.4 V version, unusable","รุ่น 7.4 V ใช้ไม่ได้"],"过压上限偏低，需准备": ["over-voltage limit low, needs preparing","ขีดจำกัดแรงดันเกินต่ำ ต้องเตรียม"],"总线上 {n} 只舵机：{l}": ["{n} servos on the bus: {l}","มีเซอร์โว {n} ตัวบนบัส: {l}"],"准备新舵机 → ID {id}。\n确认：已卸力，FE-URT-1 上只插着这一只新舵机（机器人的总线已拔下）？\n": ["Prepare new servo → ID {id}.\nConfirm: torque is off and only this one new servo is plugged into the FE-URT-1 (the robot's bus is unplugged)?\n","เตรียมเซอร์โวใหม่ → ID {id}\nยืนยัน: ปลดแรงบิดแล้ว และบน FE-URT-1 เสียบเฉพาะเซอร์โวใหม่ตัวนี้ (ถอดบัสของหุ่นยนต์แล้ว)?\n"],"舵机会上力慢慢转到中位，手别挡着舵盘。": ["The servo will get torque and turn slowly to centre — keep your hand off the horn.","เซอร์โวจะเปิดแรงบิดและหมุนช้า ๆ ไปตำแหน่งกลาง อย่าเอามือขวางฮอร์น"],"只改寄存器，舵机全程不上力、不会转。": ["Only registers are changed; the servo gets no torque and does not turn.","เปลี่ยนเฉพาะรีจิสเตอร์ เซอร์โวไม่เปิดแรงบิดและไม่หมุนตลอดขั้นตอน"],"准备中…（扫描约 5 秒 + 写参数 + 转中位）": ["Preparing… (scan about 5 s + write settings + turn to centre)","กำลังเตรียม… (สแกนประมาณ 5 วินาที + เขียนค่า + หมุนไปกลาง)"],"准备中…（扫描约 5 秒 + 写参数，不转）": ["Preparing… (scan about 5 s + write settings, no turning)","กำลังเตรียม… (สแกนประมาณ 5 วินาที + เขียนค่า ไม่หมุน)"],"这只舵机的过压上限读出来是 8.0 V。\n寄存器分不出它是 7.4 V 版还是出厂设成 8.0 V 的 12 V 版，请看外壳标签：\n\n· 写 C018（12 V / 30 kg·cm）→ 点「确定」，把上限改到 13 V 继续\n· 写 C001 / C044 / C046 等 → 点「取消」，这是 7.4 V 版，不能用在 12 V 总线上，请先断电": ["This servo reports an over-voltage limit of 8.0 V.\nThe registers cannot tell a 7.4 V version from a 12 V version set to 8.0 V at the factory — check the label on the case:\n\n· says C018 (12 V / 30 kg·cm) → press “OK” to raise the limit to 13 V and continue\n· says C001 / C044 / C046 etc. → press “Cancel”: it is the 7.4 V version and must not be used on the 12 V bus; cut its power first","ขีดจำกัดแรงดันเกินของเซอร์โวตัวนี้อ่านได้ 8.0 V\nจากรีจิสเตอร์แยกไม่ออกว่าเป็นรุ่น 7.4 V หรือรุ่น 12 V ที่โรงงานตั้งไว้ 8.0 V กรุณาดูฉลากบนตัวเครื่อง:\n\n· ถ้าเขียนว่า C018 (12 V / 30 kg·cm) → กด “ตกลง” เพื่อตั้งขีดจำกัดเป็น 13 V แล้วทำต่อ\n· ถ้าเขียนว่า C001 / C044 / C046 ฯลฯ → กด “ยกเลิก” นี่คือรุ่น 7.4 V ใช้กับบัส 12 V ไม่ได้ กรุณาตัดไฟก่อน"],"已取消：标签不是 C018 的舵机不能用在 12 V 总线上，请先断它的电。": ["Cancelled: a servo whose label is not C018 must not be used on the 12 V bus — cut its power first.","ยกเลิกแล้ว: เซอร์โวที่ฉลากไม่ใช่ C018 ใช้กับบัส 12 V ไม่ได้ กรุณาตัดไฟก่อน"],"完成：ID {id}": ["Done: ID {id}","เสร็จ: ID {id}"],"，过压上限 {v} V": [", over-voltage limit {v} V"," ขีดจำกัดแรงดันเกิน {v} V"],"，中位读数 {p}。现在装舵盘（关节摆 0°），再换下一只。": [", centre reading {p}. Fit the horn now (joint at 0°), then do the next one."," ค่าที่ตำแหน่งกลาง {p} ติดฮอร์นตอนนี้ (จัดข้อต่อไว้ที่ 0°) แล้วทำตัวถัดไป"],"，没转动。换下一只。": [", not turned. Do the next one."," ไม่ได้หมุน ทำตัวถัดไป"],"当前：{l}": ["Current: {l}","ปัจจุบัน: {l}"],"<b>自动识别（{t}）：</b>": ["<b>Auto-detect ({t}):</b> ","<b>ตรวจอัตโนมัติ ({t}):</b> "],"<br>应答的 ID：{l}": ["<br>Answering IDs: {l}","<br>ID ที่ตอบ: {l}"],"<br>已从 {a} 切换到 {b}": ["<br>Switched from {a} to {b}","<br>สลับจาก {a} เป็น {b} แล้ว"],"<br>保持当前机型 {a}": ["<br>Keeping the current model {a}","<br>คงรุ่นปัจจุบัน {a}"],"● {n}：{l}（正在用）": ["● {n}: {l} (in use)","● {n}: {l} (กำลังใช้)"],"切换到 {n}：{l}": ["Switch to {n}: {l}","สลับเป็น {n}: {l}"],"板上没有 config/robots/*.json（部署脚本会拷过来）": ["No config/robots/*.json on the board (the deploy script copies them)","ไม่มี config/robots/*.json บนบอร์ด (สคริปต์ deploy จะคัดลอกมาให้)"],"识别为 {c}，服务重启中，6 秒后页面自动刷新": ["Detected {c}; the service is restarting, the page reloads in 6 s","ตรวจพบ {c} บริการกำลังรีสตาร์ท หน้าเว็บจะรีเฟรชเองใน 6 วินาที"],"识别结果：{r}\n机型不变": ["Result: {r}\nModel unchanged","ผลการตรวจ: {r}\nรุ่นไม่เปลี่ยน"],"切换到 {n}？\n只能卸力时切；站姿/蹲姿会清掉，标定会先存档；服务自己重启（约 5 秒）。": ["Switch to {n}?\nOnly with torque off; the stand / crouch poses are cleared and the calibration is archived first; the service restarts itself (about 5 s).","สลับเป็น {n}?\nสลับได้เฉพาะตอนปลดแรงบิด ท่ายืน/ท่าย่อจะถูกล้าง การสอบเทียบจะถูกเก็บสำเนาก่อน บริการจะรีสตาร์ทเอง (ประมาณ 5 วินาที)"],"已切换，服务重启中，5 秒后页面自动刷新": ["Switched; the service is restarting, the page reloads in 5 s","สลับแล้ว บริการกำลังรีสตาร์ท หน้าเว็บจะรีเฟรชเองใน 5 วินาที"],"电量 {p}%（3 节 18650 串联，按最近 20 秒电压估算，现在 {v} V）\n10.5 V 以下禁止行走，9.6 V 以下自动蹲下。\n接电源适配器时显示的是适配器电压，百分比没有意义。": ["Battery {p}% (3 × 18650 in series, estimated from the last 20 s of voltage, now {v} V)\nNo walking below 10.5 V, automatic crouch below 9.6 V.\nOn a power adapter this shows the adapter voltage; the percentage means nothing.","แบตเตอรี่ {p}% (18650 สามก้อนต่ออนุกรม ประมาณจากแรงดัน 20 วินาทีล่าสุด ตอนนี้ {v} V)\nต่ำกว่า 10.5 V ห้ามเดิน ต่ำกว่า 9.6 V จะย่อตัวเอง\nเมื่อต่ออะแดปเตอร์ จะแสดงแรงดันของอะแดปเตอร์ เปอร์เซ็นต์ไม่มีความหมาย"]," · 行走": [" · walking"," · เดิน"]," · 网络接管": [" · network in control"," · โครงข่ายควบคุม"]," · 过渡中": [" · transitioning"," · กำลังเปลี่ยนท่า"],"= {v} cm/s（本模型最快 {t}）": ["= {v} cm/s (this model's top {t})","= {v} cm/s (โมเดลนี้เร็วสุด {t})"]," <b style=\"color:#c00\">低于迈步门槛 {th} cm/s：会走走停停，请把速度往右拉</b>": [" <b style=\"color:#c00\">below the stepping threshold {th} cm/s: it will walk and stop — move the slider right</b>"," <b style=\"color:#c00\">ต่ำกว่าเกณฑ์ก้าวเท้า {th} cm/s: จะเดินบ้างหยุดบ้าง กรุณาเลื่อนความเร็วไปทางขวา</b>"],"RL 策略 {f} 第 {i} 轮；指令范围 vx {r} m/s": ["RL policy {f} iteration {i}; command range vx {r} m/s","นโยบาย RL {f} รอบที่ {i} ช่วงคำสั่ง vx {r} m/s"],"没有加载策略（启动时 --policy 或 config/policy.npz）": ["No policy loaded (--policy at start-up or config/policy.npz)","ยังไม่ได้โหลดนโยบาย (--policy ตอนเริ่ม หรือ config/policy.npz)"],"<b>故障已卸力并锁住：</b>": ["<b>Fault — torque off and latched:</b> ","<b>ข้อผิดพลาด — ปลดแรงบิดและล็อกแล้ว:</b> "],"原因已排除，清除故障": ["Cause fixed — clear fault","แก้สาเหตุแล้ว ล้างข้อผิดพลาด"],"IMU：未接（/dev/ttyS1 没有数据）": ["IMU: not connected (no data on /dev/ttyS1)","IMU: ไม่ได้เชื่อมต่อ (ไม่มีข้อมูลที่ /dev/ttyS1)"],"IMU：<span class=hot>无数据</span>（{p} @ {b}）": ["IMU: <span class=hot>no data</span> ({p} @ {b})","IMU: <span class=hot>ไม่มีข้อมูล</span> ({p} @ {b})"],"IMU 身体倾斜：前倾 <b>{x}°</b> · 左倾 <b>{y}°</b>（合 {t}°，≥20° 不走，≥40° 卸力）· 角速度 {g} °/s · {r} Hz · 零位 {z} ": ["IMU body tilt: forward <b>{x}°</b> · left <b>{y}°</b> (total {t}°; ≥20° no walking, ≥40° torque off) · rate {g} °/s · {r} Hz · zero {z} ","IMU ความเอียงลำตัว: เอียงหน้า <b>{x}°</b> · เอียงซ้าย <b>{y}°</b> (รวม {t}° ≥20° ไม่เดิน ≥40° ปลดแรงบิด) · ความเร็วเชิงมุม {g} °/s · {r} Hz · จุดศูนย์ {z} "],"<span class=hot>未记录</span>": ["<span class=hot>not recorded</span>","<span class=hot>ยังไม่ได้บันทึก</span>"],"站直时记录 IMU 零位": ["Record IMU zero while standing straight","บันทึกจุดศูนย์ IMU ขณะยืนตรง"],"后端 <b>{be}</b> · 模式 <b>{m}</b> · 运行 {u}s · 拍 {t} · 慢拍 {l} · 脏温度读数 {d} · 电压 <b>{v}</b> · 标定 {c} · 步态相位 {p} ramp {r}<br>日志 {log}": ["Backend <b>{be}</b> · mode <b>{m}</b> · up {u}s · tick {t} · late ticks {l} · bad temperature reads {d} · voltage <b>{v}</b> · calibration {c} · gait phase {p} ramp {r}<br>log {log}","แบ็กเอนด์ <b>{be}</b> · โหมด <b>{m}</b> · ทำงาน {u}s · รอบ {t} · รอบช้า {l} · ค่าอุณหภูมิผิด {d} · แรงดัน <b>{v}</b> · สอบเทียบ {c} · เฟสการเดิน {p} ramp {r}<br>ล็อก {log}"],"已": ["done","แล้ว"],"<span class=hot>未</span>": ["<span class=hot>no</span>","<span class=hot>ยังไม่</span>"],"最近错误：{e}": ["Last error: {e}","ข้อผิดพลาดล่าสุด: {e}"],"开": ["on","เปิด"],"关": ["off","ปิด"],"无应答": ["no reply","ไม่ตอบ"],"◀ ▶ 是<b>原地转</b>（髋偏航），斜向是边走边转，⇐ ⇒ 侧移。参数改了会存到板上 gait12.json。": ["◀ ▶ <b>turn on the spot</b> (hip yaw), the diagonals turn while walking, ⇐ ⇒ step sideways. Changed parameters are saved on the board in gait12.json.","◀ ▶ คือ<b>หมุนอยู่กับที่</b> (สะโพกหัน) ปุ่มเฉียงคือเดินไปเลี้ยวไป ⇐ ⇒ เดินข้าง พารามิเตอร์ที่เปลี่ยนจะบันทึกบนบอร์ดที่ gait12.json"],"左/右转是<b>边走边转</b>：腿上没有髋偏航关节，原地转靠脚打滑，实际转不动。": ["Left / right turn <b>while walking</b>: the legs have no hip yaw joint, turning on the spot would rely on the feet slipping and does not really work.","เลี้ยวซ้าย/ขวาคือ<b>เดินไปเลี้ยวไป</b>: ขาไม่มีข้อต่อสะโพกหัน การหมุนอยู่กับที่ต้องอาศัยเท้าลื่น จึงหมุนไม่ได้จริง"]," · 收腿中": [" · retracting"," · กำลังเก็บขา"],"上一个：": ["Last: ","ก่อนหน้า: "],"连接失败：{e}": ["Connection failed: {e}","เชื่อมต่อไม่สำเร็จ: {e}"],"失败": ["failed","ล้มเหลว"],"（语音服务连不上）": ["(voice service unreachable)","(เชื่อมต่อบริการเสียงไม่ได้)"],"（缺阿里百炼 Key）": ["(Alibaba Bailian key missing)","(ไม่มีคีย์ Alibaba Bailian)"],"（在说话…）": ["(speaking…)","(กำลังพูด…)"],"（在听）": ["(listening)","(กำลังฟัง)"],"（已停止）": ["(stopped)","(หยุดแล้ว)"],"听到：": ["Heard: ","ได้ยิน: "],"　｜　说：": ["  |  said: ","  |  พูด: "],"拍照 · 图像识别": ["Photo · Image recognition","ถ่ายรูป · จดจำภาพ"],"拍照": ["Take photo","ถ่ายรูป"],"识别": ["Recognize","จดจำภาพ"],"识别并说出来": ["Recognize and say it","จดจำแล้วพูดออกมา"],"可以问具体问题，比如：桌上有几个杯子？（不填就描述画面）": ["Ask something specific, e.g. how many cups are on the table? (empty = describe the picture)","ถามเจาะจงได้ เช่น บนโต๊ะมีแก้วกี่ใบ? (ไม่กรอก = อธิบายภาพ)"],"头上的 USB 双目摄像头，拍左眼 1280×720，照片存在机器人上（最多留 300 张，旧的自动删掉）。识别走阿里百炼 qwen3-vl-plus，每次约 4~6 秒、按次计费；不填问题就描述画面，「识别并说出来」用上面语音聊天选的语言说。语音聊天时说「小二，你看到了什么」「小二，拍张照」「小二，这是什么」也会拍照并回答。": ["The USB stereo camera on the head; takes the left eye at 1280×720, photos are kept on the robot (at most 300, the oldest are deleted automatically). Recognition uses Alibaba Bailian qwen3-vl-plus, about 4~6 s and billed per call; with no question it describes the picture. “Recognize and say it” speaks in the language chosen in Voice chat above. In voice chat, saying “Xiao Er, what do you see”, “Xiao Er, take a photo” or “Xiao Er, what is this” also takes a photo and answers.","กล้อง USB สเตอริโอบนหัว ถ่ายตาซ้าย 1280×720 เก็บรูปไว้ในหุ่นยนต์ (สูงสุด 300 รูป รูปเก่าจะถูกลบอัตโนมัติ) การจดจำภาพใช้ Alibaba Bailian qwen3-vl-plus ครั้งละประมาณ 4~6 วินาที คิดเงินตามครั้ง ถ้าไม่ใส่คำถามจะอธิบายภาพ “จดจำแล้วพูดออกมา” จะพูดด้วยภาษาที่เลือกในแชทเสียงด้านบน ระหว่างแชทเสียง พูดว่า “เสี่ยวเอ้อร์ เห็นอะไร” “เสี่ยวเอ้อร์ ถ่ายรูป” หรือ “เสี่ยวเอ้อร์ นี่คืออะไร” ก็จะถ่ายรูปแล้วตอบ"],"拍照中…": ["Taking photo…","กำลังถ่ายรูป…"],"已拍：{n}（{ms} ms）": ["Taken: {n} ({ms} ms)","ถ่ายแล้ว: {n} ({ms} ms)"],"拍照并识别中…（约 5 秒）": ["Taking a photo and recognizing… (about 5 s)","กำลังถ่ายและจดจำภาพ… (ประมาณ 5 วินาที)"],"，它正忙，没说出来": [", it was busy and did not say it"," หุ่นยนต์ไม่ว่าง จึงไม่ได้พูด"],"（没找到摄像头）": ["(no camera found)","(ไม่พบกล้อง)"],"最近的照片：": ["Recent photos:","รูปล่าสุด:"]};
+const LANGS = [['zh', '中文'], ['en', 'English'], ['th', 'ไทย']];
+const LANG = (() => {
+  const ok = l => LANGS.some(x => x[0] === l);
+  try { const q = new URLSearchParams(location.search).get('lang') || new URLSearchParams(location.hash.slice(1)).get('lang'); if (ok(q)) { try { localStorage.setItem('lang', q); } catch (e) {} return q; } } catch (e) {}   // #lang=en works with the old board server (it 404s on any ?query)
+  try { const v = localStorage.getItem('lang'); if (ok(v)) return v; } catch (e) {}
+  for (const l of navigator.languages || [navigator.language || '']) { const p = String(l).toLowerCase().slice(0, 2); if (p === 'zh') return 'zh'; if (p === 'th') return 'th'; if (p === 'en') return 'en'; }
+  return 'zh';
+})();
+document.documentElement.lang = {zh: 'zh-CN', en: 'en', th: 'th'}[LANG];
+const _norm = x => String(x).replace(/\s+/g, ' ').trim();
+function L(zh, v) {
+  const e = LANG === 'zh' ? null : (I18N[zh] || I18N[_norm(zh)]);
+  let r = e ? (e[LANG === 'en' ? 0 : 1] || zh) : zh;
+  if (v) r = r.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+  return r;
+}
+function setLang(l) { try { localStorage.setItem('lang', l); } catch (e) {} const u = new URL(location.href); u.searchParams.delete('lang'); u.hash = ''; const t = u.toString(); if (t === location.href) location.reload(); else location.replace(t); }
+window.__i18nMiss = [];
+function trDom(root) {
+  if (LANG === 'zh') return;
+  const CJK = /[㐀-鿿＀-￯]/;
+  const tr = t => { const k = _norm(t); return k && I18N[k] ? L(k) : null; };
+  const walk = el => {
+    for (const c of [...el.childNodes]) {
+      if (c.nodeType === 3) {
+        const k = _norm(c.nodeValue); if (!k) continue;
+        const t = tr(k);
+        if (t !== null) { const m = c.nodeValue.match(/^(\s*)[\s\S]*?(\s*)$/); c.nodeValue = m[1] + t + m[2]; }
+        else if (CJK.test(k)) window.__i18nMiss.push(k);
+        continue;
+      }
+      if (c.nodeType !== 1 || c.tagName === 'SCRIPT' || c.tagName === 'STYLE') continue;
+      for (const a of ['title', 'placeholder']) if (c.hasAttribute(a)) { const t = tr(c.getAttribute(a)); if (t !== null) c.setAttribute(a, t); else if (CJK.test(c.getAttribute(a))) window.__i18nMiss.push('@' + a + ' ' + c.getAttribute(a)); }
+      const whole = !c.querySelector('input,select,button,textarea,[id]') && c.children.length && I18N[_norm(c.innerHTML)];
+      if (whole) { c.innerHTML = L(_norm(c.innerHTML)); continue; }
+      walk(c);
+    }
+  };
+  document.title = L(_norm(document.title));
+  walk(root);
+}
+trDom(document.body);
+(() => { const sel = document.getElementById('langsel'); if (!sel) return; sel.innerHTML = LANGS.map(([c, n]) => `<option value="${c}"${c === LANG ? ' selected' : ''}>${n}</option>`).join(''); sel.onchange = () => setLang(sel.value);
+  const vl = document.getElementById('vlang'); if (vl) vl.value = LANG; })();
+</script>
+<script>
+const $ = s => document.querySelector(s);
+const NAMES = {L_hip_yaw:'左髋偏航',L_hip_roll:'左髋滚转',L_hip_pitch:'左髋俯仰',L_knee:'左膝',L_ankle_pitch:'左踝俯仰',L_ankle_roll:'左踝滚转',
+               R_hip_yaw:'右髋偏航',R_hip_roll:'右髋滚转',R_hip_pitch:'右髋俯仰',R_knee:'右膝',R_ankle_pitch:'右踝俯仰',R_ankle_roll:'右踝滚转'};
+const PARAMS8 = ['period_s','step_length_m','step_height_m','sway_deg','sway_shape','double_support','foot_pitch_deg','stand_dz_m'];
+const PARAMS6 = ['period_s','step_length_m','back_scale','step_height_m','sway_m','sway_phase','double_support','stance_dz_m','trunk_x_m','trunk_pitch_deg','turn_step_deg','lateral_step_m'];
+for (const k in NAMES) NAMES[k] = L(NAMES[k]);
+let PARAMS = PARAMS8;
+function jnames(s) { return Object.keys(s.limits || NAMES); }
+let cmd = null, timer = null, paramsBuilt = false, S = null;
+function deg(x) { return (x*180/Math.PI).toFixed(1); }
+function showTab(t) { document.querySelectorAll('.tab').forEach(e => e.classList.toggle('active', e.id === t)); document.querySelectorAll('.tabs button').forEach(e => e.classList.toggle('active', e.id === 'tab_' + t)); try { localStorage.setItem('tab', t); } catch (e) {} }
+async function post(url, body) { try { const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})}); return await r.json(); } catch(e) { return {ok:false, error:String(e)}; } }
+async function getState() { return await (await fetch('/api/state')).json(); }
+function mode(m) { post('/api/mode', {mode:m}); }
+let MODELS = [];
+async function loadModels() {
+  try {
+    const r = await (await fetch('/api/models')).json();
+    MODELS = r.models || [];
+    const sel = $('#modelsel'); const keep = sel.value;
+    sel.innerHTML = MODELS.map(m => `<option value="${m.file}">${m.status === 'verified' ? '✅' : '🕒'} ${m.label}${m.active ? L('（当前）') : ''}</option>`).join('');
+    const act = MODELS.find(m => m.active);
+    sel.value = act ? act.file : (keep && MODELS.some(m => m.file === keep) ? keep : (MODELS[0] || {}).file || '');
+    showModelInfo();
+    if (!MODELS.length) $('#modelinfo').textContent = L('板上没有模型清单（deploy.py --models 上传）');
+  } catch (e) { $('#modelinfo').textContent = L('模型列表读取失败: {e}', {e}); }
+}
+function showModelInfo() {
+  const m = MODELS.find(x => x.file === $('#modelsel').value); if (!m) return;
+  $('#modelinfo').textContent = (m.status === 'verified' ? L('真机验证过：') : L('待真机验证：')) + (m.note || '') +
+    `  [${m.experiment || ''} ${m.run || ''} ${L('第 {n} 轮', {n: m.iteration ?? '?'})}]` + (m.servo_acc != null ? '  ' + L('切换后舵机加速度 {a}', {a: m.servo_acc}) : '  ' + L('（不改舵机加速度）')) + (m.active ? '  ' + L('← 正在使用') : '') + (m.error ? '  ' + L('加载错误: {e}', {e: m.error}) : '');
+}
+function modelLabel(net) {
+  if (!net) return L('没有加载策略');
+  const m = MODELS.find(x => x.run === net.run && x.iteration === net.iteration);
+  return m ? m.label : L('{run} 第 {n} 轮', {run: net.run || net.file, n: net.iteration});
+}
+function showCurModel(s) {
+  const e = $('#curmodel'); if (!e) return;
+  e.innerHTML = L('正在使用：') + '<span class="good">' + modelLabel(s && s.policy && s.policy.net) + '</span>' +
+    (s && s.servo_acc != null ? ` <span class="small">${L('舵机加速度 {a}', {a: s.servo_acc})}</span>` : '') +
+    (s && s.mode === 'policy' ? ' <span class="small">' + L('（RL 行走中）') + '</span>' : '');
+}
+// 11-26 arm dances (rl/make_pry_dance.py): files on the board, played while standing
+async function loadArmDances() { try { const d = await (await fetch('/api/dances')).json(); $('#dancesel').innerHTML = d.dances.map(n => `<option>${n}</option>`).join(''); } catch (e) {} }
+async function armDance() { const n = $('#dancesel').value; if (!n) { alert(L('板子上没有舞蹈文件')); return; }
+  const r = await fetch('/api/dance', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: n})}); const j = await r.json();
+  if (!j.ok) alert(L('不能跳：{e}', {e: j.error})); }
+loadArmDances();
+async function selectModel() {
+  const f = $('#modelsel').value; if (!f) return;
+  const msg = $('#modelmsg'), btn = $('#modelbtn'), want = (MODELS.find(x => x.file === f) || {}).label || f;
+  if (S && S.mode === 'policy') { msg.innerHTML = '<span class="hot">' + L('❌ 正在 RL 行走，不能切换：先点「站立」，再点「切换」') + '</span>'; return; }
+  btn.disabled = true; msg.textContent = L('切换中…');
+  const r = await post('/api/models/select', {file: f});
+  btn.disabled = false;
+  await loadModels();
+  const s = await getState(); S = s; showCurModel(s);
+  const now = modelLabel(s.policy && s.policy.net);
+  msg.innerHTML = r.ok && now === want ? `<span class="good">${L('✅ 已切换到 {m}（{t}）', {m: want, t: new Date().toLocaleTimeString()})}</span>`
+    : `<span class="hot">${L('❌ 切换失败：{e}', {e: r.error || L('板上仍是 {m}', {m: now})})}</span>`;
+}
+document.addEventListener('DOMContentLoaded', () => { const sel = $('#modelsel'); if (sel) sel.addEventListener('change', showModelInfo); loadModels(); loadTrials(); setInterval(loadTrials, 15000); });
+// ---- test records (11-08, user: "where do I see my earlier tests - fell or not, how many seconds, how much it turned")
+async function markTrial(id, verdict) {
+  const r = await post('/api/trials/mark', {id, verdict});
+  if (!r.ok) alert(L('标记失败：{e}', {e: r.error})); else loadTrials();
+}
+async function loadTrials() {
+  const box = $('#trials'); if (!box) return;
+  try {
+    const r = await (await fetch('/api/trials')).json();
+    if (!r.ok) { box.textContent = L('读取失败：{e}', {e: r.error || ''}); return; }
+    const T = r.trials || [];
+    if (!T.length) { box.textContent = r.updating ? L('正在统计板上日志（第一次要一两分钟），稍后自动刷新…') : L('还没有 RL 行走记录'); return; }
+    const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+    box.innerHTML = T.map(x => {
+      const res = x.marked === 'ok' ? '<span class="good">' + L('✅ 成功（人工判定）') + '</span>' : x.marked === 'fail' ? '<span class="hot">' + L('❌ 失败（人工判定）') + '</span>' :
+        x.power_cut ? '<span class="hot">' + L('❌ 断电（算失败）') + '</span>' : x.fell ? '<span class="hot">' + L('❌ 摔倒') + '</span>' : (x.end === '正常停下' ? '<span class="good">' + L('✅ 正常停下') + '</span>' : esc(L(x.end)));
+      const spd = x.vx_mps == null ? L('指令 {v}', {v: x.vx_norm}) : `${x.vx_mps} m/s`;
+      const dist = x.vx_mps ? L(' · 按指令约 {d} m', {d: (x.vx_mps * x.walk_s).toFixed(1)}) : '';
+      const gy = x.gyro_rms == null ? '—' : `<span class="${x.gyro_rms > 45 ? 'hot' : (x.gyro_rms > 35 ? 'warm' : '')}">${x.gyro_rms}</span>`;
+      return `<div style="border-bottom:1px solid var(--line);padding:6px 0">` +
+        `<div style="display:flex;gap:8px;align-items:baseline"><span class="small">${esc(x.date)} ${esc(x.time)}</span>` +
+        `<b style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(x.label)}</b><span style="white-space:nowrap" title="${esc(x.fault)}">${res}</span></div>` +
+        `<div class="small" style="margin:3px 0">${L('判定：')}<button class="sm ok" onclick="markTrial('${esc(x.id)}','ok')">${L('标成功')}</button> ` +
+        `<button class="sm bad" onclick="markTrial('${esc(x.id)}','fail')">${L('标失败')}</button>` +
+        (x.marked ? ` <button class="sm sec" onclick="markTrial('${esc(x.id)}',null)">${L('恢复自动（{a}）', {a: esc(L(x.auto_end))})}</button>` : '') + `</div>` +
+        `<div class="small" style="overflow-wrap:anywhere">${L('行走 <b>{w}</b> 秒 · {spd}{dist} · 转向 <b>{y}°</b> · 晃动 {gy} · 最大倾斜 {t}°', {w: x.walk_s, spd, dist, y: (x.yaw_deg > 0 ? '+' : '') + x.yaw_deg, gy, t: x.max_tilt})}</div></div>`;
+    }).join('');
+  } catch (e) { box.textContent = L('读取失败：{e}', {e}); }
+}
+
+async function torqueOff() { if (!confirm(L('卸力后机器人会失去支撑，确认已经扶住？'))) return; await post('/api/mode', {mode:'off'}); await sleep(900); S = await getState(); const on = Object.entries(S.state).filter(([n, j]) => j.torque === 1).map(([n]) => NAMES[n]); if (S.mode !== 'off') alert(L('没有切到 off（当前 {m}）：{e}', {m: S.mode, e: S.last_error || ''})); else if (on.length) alert(L('已切 off，但这些舵机还报告力矩开着：{l}，控制器会继续重发', {l: on.join(L('、'))})); }
+function estop() { release(); post('/api/estop'); }
+async function clearFault() { const r = await fetch('/api/clear_fault', {method:'POST'}); if (!r.ok) alert((await r.json()).error); }
+// ---- walk timer (11-07, user: show how many seconds forward/back has been running so the test length is known)
+let WT = {t0: null, dir: '', total: 0, goalHit: false, iv: null, lastMode: null};
+function wtDir(vx, turn, vy) {
+  if (vy) return L(vy > 0 ? '左移' : '右移');
+  if (!vx) return L(turn > 0 ? '左转' : '右转');
+  const f = vx > 0 ? '前进' : '后退';
+  return L(turn ? (turn > 0 ? '左' : '右') + f : f);
+}
+function wtBeep() {
+  try { const a = new (window.AudioContext || window.webkitAudioContext)(); const o = a.createOscillator(); const g = a.createGain();
+        o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.value = 0.3; o.start(); o.stop(a.currentTime + 0.4); } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+}
+function wtPaint() {
+  const box = $('#walktimer'); if (!box) return;
+  const run = WT.t0 !== null ? (performance.now() - WT.t0) / 1000 : 0;
+  const goal = parseFloat($('#wt_goal').value);
+  if (WT.t0 !== null) {
+    $('#wt_sec').textContent = run.toFixed(1); $('#wt_dir').textContent = WT.dir;
+    if (run >= goal && !WT.goalHit) { WT.goalHit = true; wtBeep(); }
+    box.style.background = WT.goalHit ? '#2e7d32' : '#1565c0'; box.style.color = '#fff';
+  } else { box.style.background = '#eceff1'; box.style.color = '#263238'; }
+  $('#wt_total').textContent = (WT.total + run).toFixed(1);
+}
+function wtStart(vx, turn, vy) {
+  if (WT.t0 !== null) return;
+  WT.t0 = performance.now(); WT.dir = wtDir(vx, turn, vy); WT.goalHit = false;
+  if (!WT.iv) WT.iv = setInterval(wtPaint, 100);
+  wtPaint();
+}
+function wtStop() {
+  if (WT.t0 === null) return;
+  const run = (performance.now() - WT.t0) / 1000; WT.total += run; WT.t0 = null;
+  const goal = parseFloat($('#wt_goal').value);
+  $('#wt_last').textContent = L('上次：{d} {s} 秒', {d: WT.dir, s: run.toFixed(1)}) + (run >= goal ? L('（达到目标 {g} 秒 ✅）', {g: goal}) : L('（目标 {g} 秒，差 {r} 秒）', {g: goal, r: (goal - run).toFixed(1)}));
+  $('#wt_dir').textContent = L('已停'); $('#wt_sec').textContent = run.toFixed(1);
+  wtPaint();
+}
+function wtReset() { if (WT.t0 !== null) wtStop(); WT.total = 0; $('#wt_last').textContent = ''; $('#wt_sec').textContent = '0.0'; $('#wt_dir').textContent = L('未行走'); wtPaint(); }
+function wtWatchMode(m) {                       // a new RL session starts the total from 0; leaving RL stops the timer
+  if (m === 'policy' && WT.lastMode !== 'policy') { WT.total = 0; $('#wt_last').textContent = ''; }
+  if (m !== 'policy' && WT.t0 !== null) wtStop();
+  WT.lastMode = m;
+}
+function needRL(msg) {
+  let b = $('#needrl');
+  if (!b) { b = document.createElement('div'); b.id = 'needrl';
+    b.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:99;padding:16px;border-radius:10px;background:#c62828;color:#fff;font-size:18px;font-weight:600;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+    document.body.appendChild(b); }
+  b.textContent = msg || L('还没启动 RL：先点「RL 行走」，等显示「网络接管」后再前进');
+  b.style.display = 'block'; clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 3500);
+}
+function hold(vx, turn, vy) {
+  if (!S || S.mode !== 'policy') { release(); needRL(); return; }      // 11-07: no walking before RL is started
+  const s = parseFloat($('#speed').value); cmd = {vx: vx*s, turn: turn*(vx ? 1 : s), vy: (vy||0)*s}; send(); if (!timer) timer = setInterval(send, 300); wtStart(vx, turn, vy||0); }
+async function kick(side, twist) {
+  const r = await post('/api/action', {name: 'kick', side: side, twist_deg: twist});
+  if (r.ok === false) alert(L('不能开始：{e}', {e: r.error}));
+}
+async function dance(routine) {
+  const r = await post('/api/action', {name: 'dance', routine: routine, tempo: parseFloat($('#tempo').value), size: parseFloat($('#dsize').value)});
+  if (r.ok === false) alert(L('不能开始：{e}', {e: r.error}));
+}
+async function stopAction() { await post('/api/action/stop', {}); }
+async function imuZero() { const r = await post('/api/imu/zero', {}); if (r.ok === false) alert(L('失败：{e}', {e: r.error})); else alert(L('IMU 零位已记录：前倾 {x}° 左倾 {y}°（这个姿态从现在起算 0°）', {x: r.result.lean_x, y: r.result.lean_y})); }
+function holdTurn(dir) { if (S && S.gait && S.gait.six_dof) hold(0, dir); else hold(0.5, dir); }      // 6-DoF: turn on the spot with hip yaw
+function release() { cmd = null; if (timer) { clearInterval(timer); timer = null; } wtStop(); post('/api/cmd', {vx:0, turn:0, vy:0}); }
+async function setSpeedLimit() {
+  const v = parseFloat($('#jslim').value);
+  const r = await post('/api/limits', {max_joint_speed_dps: v});
+  if (r && r.ok === false) { alert(L('没生效：{e}', {e: r.error})); return; }
+  $('#jslimnow').textContent = L('已生效 {v} °/s', {v});
+}
+async function send() { if (!cmd) return; const r = await post('/api/cmd', cmd); if (r && r.need_rl) { release(); needRL(r.error); } }
+document.querySelectorAll('.pad button:not(.mid)').forEach(b => { ['pointerup','pointerleave','pointercancel'].forEach(ev => b.addEventListener(ev, release)); b.addEventListener('contextmenu', e => e.preventDefault()); });
+function sendParams() { const b = {}; for (const k of PARAMS) b[k] = parseFloat($('#p_'+k).value); post('/api/params', b); }
+
+// ---------------- joints tab: absolute-angle control, resets, self test
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function clampTo(n, v) { const l = S.limits[n]; return Math.max(l[0], Math.min(l[1], v)); }
+function curTarget(n) { if (S.manual && S.manual[n] !== undefined) return S.manual[n]; if (S.targets && S.targets[n] !== undefined) return +deg(S.targets[n]); return +deg(S.state[n].pos); }
+async function ensureManual() {
+  if (S && S.mode === 'manual') return true;
+  if (S && S.fault) { alert(L('故障锁住中，先清除故障')); return false; }
+  await post('/api/mode', {mode:'manual'});
+  for (let i = 0; i < 20; i++) { await sleep(100); S = await getState(); if (S.mode === 'manual') return true; }
+  alert(L('没能进入手动模式（当前 {m}，最近错误：{e}）', {m: S && S.mode, e: S && S.last_error})); return false;
+}
+async function setAbs(goals) { if (!(await ensureManual())) return; const b = {}; for (const n in goals) b[n] = clampTo(n, goals[n]); await post('/api/joints', b); }
+function jointGo(n, kind) {
+  if (!S) return;
+  let v;
+  if (kind === 'zero') v = 0; else if (kind === 'home') v = S.stand_pose[n]; else if (kind === 'lo') v = S.limits[n][0]; else if (kind === 'hi') v = S.limits[n][1];
+  else v = curTarget(n) + parseFloat(kind);
+  setAbs({[n]: v});
+}
+async function resetTo(kind) { if (!S) return; const src = kind === 'stand' ? S.stand_pose : kind === 'crouch' ? S.crouch_pose : null; const g = {}; for (const n in S.limits) g[n] = src ? src[n] : 0; await setAbs(g); }
+async function savePose(kind) { if (!S || S.mode !== 'manual') return alert(L('先进入手动模式并摆好姿态')); const r = await post('/api/pose/save', {kind}); if (r.ok === false) alert(L('失败：{e}', {e: r.error})); else alert(L(kind === 'stand' ? '站姿已保存' : '蹲姿已保存')); }
+async function clearPose() { if (confirm(L('清除自定义站姿/蹲姿，回到设计默认？'))) await post('/api/pose/clear', {kind:'all'}); }
+let manualBuilt = false;
+function jointsUpdate(s) {
+  const tb = $('#manualtab tbody');
+  if (!manualBuilt) {
+    tb.innerHTML = '';
+    for (const n in s.limits) {
+      tb.innerHTML += `<tr class=jrow><td>${NAMES[n] || n}<br><span class=small>${n} [${s.limits[n][0]}..${s.limits[n][1]}]</span></td>
+        <td id="mt_${n}">—</td><td id="ma_${n}">—</td><td id="me_${n}">—</td><td id="ml_${n}">—</td>
+        <td><div class=jbtns>
+          <button class=sm onclick="jointGo('${n}','zero')">0°</button><button class="sm ok" onclick="jointGo('${n}','home')">${L('站姿')}</button>
+          <button class="sm sec" onclick="jointGo('${n}','-30')">−30</button><button class="sm sec" onclick="jointGo('${n}','-10')">−10</button>
+          <button class="sm sec" onclick="jointGo('${n}','10')">+10</button><button class="sm sec" onclick="jointGo('${n}','30')">+30</button>
+          <button class="sm warn" onclick="jointGo('${n}','lo')">${L('下限')}</button><button class="sm warn" onclick="jointGo('${n}','hi')">${L('上限')}</button>
+        </div></td></tr>`;
+    }
+    manualBuilt = true;
+  }
+  $('#manualstate').textContent = s.mode === 'manual' ? L('手动模式中') : L('（当前 {m}，按任一按钮会自动进入手动）', {m: s.mode});
+  if (s.poses) { const p = s.poses; $('#posestate').textContent = (p.stand ? L('站姿：自定义 {c}', {c: p.created}) : L('站姿：设计默认')) + ' · ' + (p.crouch ? L('蹲姿：自定义') : L('蹲姿：设计默认'));
+    $('#posetable').innerHTML = '<table><tr><th>' + L('关节') + '</th>' + jnames(s).map(n => `<th>${NAMES[n] || n}</th>`).join('') + '</tr>' +
+      `<tr><td>${L('站姿(用)')}</td>${jnames(s).map(n => `<td>${s.stand_pose[n]}</td>`).join('')}</tr>` +
+      `<tr><td>${L('蹲姿(用)')}</td>${jnames(s).map(n => `<td>${s.crouch_pose[n]}</td>`).join('')}</tr>` +
+      `<tr><td>${L('设计站姿')}</td>${jnames(s).map(n => `<td>${p.ik_stand[n]}</td>`).join('')}</tr></table>`; }
+  for (const n in s.state) {
+    const j = s.state[n]; const t = curTarget(n); const a = +deg(j.pos); const e = t - a;
+    $('#mt_'+n).textContent = t.toFixed(1); $('#ma_'+n).textContent = a.toFixed(1);
+    const ec = $('#me_'+n); ec.textContent = e.toFixed(1); ec.className = Math.abs(e) < 2 ? 'good' : Math.abs(e) < 6 ? 'warm' : 'hot';
+    $('#ml_'+n).textContent = j.load.toFixed(0);
+  }
+}
+let stRunning = false, stStop = false;
+function stopSelfTest() { stStop = true; }
+async function settle(n, target, timeoutMs) {
+  const t0 = Date.now(); let err = 999;
+  while (Date.now() - t0 < timeoutMs) { await sleep(100); S = await getState(); if (S.fault) throw new Error('FAULT ' + S.fault); err = target - +deg(S.state[n].pos); if (Math.abs(err) < 2 && Date.now() - t0 > 300) break; }
+  return {err: +err.toFixed(1), ms: Date.now() - t0};
+}
+async function selfTest() {
+  if (stRunning) return; stRunning = true; stStop = false;
+  const amp = parseFloat($('#st_amp').value) || 25;
+  const tb = $('#selftest tbody'); tb.innerHTML = '';
+  try {
+    if (!(await ensureManual())) return;
+    await resetTo('stand'); for (const n in S.limits) await settle(n, S.stand_pose[n], 4000);
+    for (const n in S.limits) {
+      if (stStop) break;
+      const h = S.stand_pose[n]; const row = document.createElement('tr'); row.innerHTML = `<td>${NAMES[n]}</td><td>…</td><td></td><td></td><td></td><td>${L('测试中')}</td>`; tb.appendChild(row);
+      const res = []; const t0 = Date.now();
+      for (const target of [clampTo(n, h + amp), h, clampTo(n, h - amp), h]) {
+        if (stStop) break;
+        await post('/api/joints', {[n]: target}); const r = await settle(n, target, 4000); res.push(r);
+      }
+      const errs = res.map(r => r.err); const worst = Math.max(...errs.map(Math.abs));
+      row.innerHTML = `<td>${NAMES[n]}</td><td>${errs[0] ?? ''}</td><td>${errs[2] ?? ''}</td><td>${errs[3] ?? ''}</td><td>${((Date.now() - t0) / 1000).toFixed(1)}</td><td class="${worst < 2 ? 'good' : 'hot'}">${worst < 2 ? L('读数到位') : L('读数未到位 {w}°', {w: worst})}</td>`;
+    }
+  } catch (e) { alert(L('自检中止：{e}', {e: e.message})); }
+  finally { stRunning = false; }
+}
+
+// ---------------- calibration tab
+async function capi(path, body) {
+  const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})});
+  const j = await r.json(); if (!r.ok || j.ok === false) alert(L('失败：{e}', {e: j.error || r.status})); pollCalib(); return j;
+}
+function calibHome(at) { if (confirm(L(at === 'straight' ? '现在机器人每个关节都是伸直 0°' : '现在机器人是 home 站姿（髋 −20/膝 40/踝 −20）') + L('，并且已卸力？只点这一个按钮，不要再点另一个。上一份标定会存档，已存的站姿/蹲姿会清掉。'))) capi('/api/calib/home', {at}); }
+// 11-30 robot No. 3: a mis-click flipped L_hip_yaw and marked its lower end at 0 deg (the walk then fell) -> both ask first
+function calibMark(joint, end) {
+  if (!confirm(L('把 {j} 现在的位置记成它的{e}？只有手扶到真实机械端点时才点；记了以后模型动不出这个范围。', {j: NAMES[joint] || joint, e: end === 'lower' ? L('下限') : L('上限')}))) return;
+  capi('/api/calib/mark', {joint, end});
+}
+function calibSign(joint, sign) {
+  if (!confirm(L('翻转 {j} 的方向？只有点 +10° 时它往“正向应为”的反方向动才翻。翻错了模型会把这个关节往反方向推。', {j: NAMES[joint] || joint}))) return;
+  capi('/api/calib/sign', {joint, sign});
+}
+function calibJog(joint, deg) { capi('/api/calib/jog', {joint, deg}); }
+// 11-30 arm / head / gripper jog (hold_ids, mode off): +deg = the model's positive direction via arm_swing_sign
+const ARM_CN = {L_shoulder_pitch: ['左肩俯仰', '左臂往后摆'], R_shoulder_pitch: ['右肩俯仰', '右臂往后摆'],
+  L_shoulder_roll: ['左肩滚转', '左臂往外张（往机器人左边）'], R_shoulder_roll: ['右肩滚转', '右臂往里收（往机器人左边）'],
+  L_elbow: ['左肘', '前臂往后（手臂伸直时会顶住，先按 −10°：前臂应往前弯）'], R_elbow: ['右肘', '前臂往后（手臂伸直时会顶住，先按 −10°：前臂应往前弯）'],
+  head_yaw: ['头', '从上往下看逆时针转：脸转向机器人左边'], R_gripper: ['右夹爪', '夹爪张开'], L_gripper: ['左夹爪', '夹爪张开']};
+let armInfo = null;
+async function pollArmsCalib() {
+  try { armInfo = await (await fetch('/api/arms')).json(); } catch (e) { $('#armcalibstate').textContent = L('接口失败：{e}', {e}); return; }
+  const a = armInfo, names = a.names || {}, tb = $('#armcalibtab tbody'); tb.innerHTML = '';
+  if (!(a.hold_ids || []).length) { $('#armcalibstate').textContent = L('这台机器人没有手臂/头/夹爪舵机'); return; }
+  $('#armcalibstate').textContent = a.home_recorded ? L('零位记录于 {t}', {t: a.home_recorded}) : L('还没记录零位');
+  for (const id of a.hold_ids) {
+    const n = names[String(id)] || ''; const cn = ARM_CN[n] || [n || ('ID ' + id), L('看往哪边动，告诉我')];
+    tb.innerHTML += `<tr><td>${L(cn[0])}<br><span class=small>${n} id${id}</span></td><td>${a.home[String(id)] ?? '—'}</td>
+      <td><button class=sm onclick="armJog(${id}, 10)">+10°</button> <button class=sm onclick="armJog(${id}, -10)">−10°</button></td><td>${L(cn[1])}</td></tr>`;
+  }
+}
+function armJog(id, deg) {
+  const n = (armInfo && armInfo.names || {})[String(id)] || ''; const sign = (armInfo && armInfo.swing_sign || {})[n] || 1;
+  capi('/api/calib/jog_servo', {id, ticks: Math.round(deg * 4096 / 360) * sign});
+}
+function calibSnapshot() { const note = prompt(L('备注'), L('手动存档')); if (note !== null) capi('/api/calib/snapshot', {note}); }
+function calibRestore(name) { if (confirm(L('恢复 {n}？当前标定会先存档。', {n: name}))) capi('/api/calib/restore', {name}); }
+function calibRange() {
+  const joints = [...document.querySelectorAll('#calibtab input[type=checkbox]:checked')].map(c => c.value);
+  if (!joints.length) return alert(L('先勾选要测的关节'));
+  if (!confirm(L('自动测 {j}：其余关节会上力保持，被测关节慢速转到两端。机器人吊好了？', {j: joints.join(', ')}))) return;
+  capi('/api/calib/range', {joints, speed: parseFloat($('#r_speed').value), contact_pct: parseFloat($('#r_contact').value)});
+}
+let lastJobLines = '';
+async function pollCalib() {
+  if (!$('#calib').classList.contains('active')) return;
+  try {
+    const c = await (await fetch('/api/calib')).json();
+    if (c.error) { $('#calibstate').textContent = c.error; return; }
+    const cur = c.current;
+    $('#calibstate').textContent = (c.mode !== 'off' ? L('（要先卸力）') : '') + (cur ? L('当前：{c} {n}', {c: cur.created, n: cur.note || ''}) : L('未标定')) + (c.paused ? L(' · 总线已交给：{p}', {p: c.paused}) : '');
+    const checked = {}; document.querySelectorAll('#calibtab input[type=checkbox]').forEach(x => checked[x.value] = x.checked);
+    const tb = $('#calibtab tbody'); tb.innerHTML = '';
+    for (const [n, j] of Object.entries(c.joints)) {
+      const meas = (j.lower_tick != null || j.upper_tick != null) ? ` <span class=warm>(${L('测')}:${j.lower_tick ?? '—'}..${j.upper_tick ?? '—'})</span>` : '';
+      tb.innerHTML += `<tr><td>${NAMES[n] || n}<br><span class=small>${n} id${j.servo_id}</span></td>
+        <td>${j.home_tick}${j.calibrated ? '' : ' <span class=hot>' + L('假定') + '</span>'}</td>
+        <td>${j.sign > 0 ? '+1' : '−1'} <button class=sm onclick="calibSign('${n}', ${-j.sign})">${L('翻转')}</button></td>
+        <td>${j.lower_deg} .. ${j.upper_deg}<br><span class=small>${L('设计 {a}..{b}', {a: j.design_lower_deg, b: j.design_upper_deg})}</span>${meas}</td>
+        <td><button class=sm onclick="calibMark('${n}','lower')">${L('记下限')}</button> <button class=sm onclick="calibMark('${n}','upper')">${L('记上限')}</button></td>
+        <td><button class=sm onclick="calibJog('${n}', 10)">+10°</button> <button class=sm onclick="calibJog('${n}', -10)">−10°</button><br><span class=small>${L('正向应为：{x}', {x: j.expect_cn})}</span></td>
+        <td><input type=checkbox value="${n}" ${checked[n] === undefined ? 'checked' : (checked[n] ? 'checked' : '')}></td></tr>`;
+    }
+    if (c.job) {
+      const txt = (c.job.running ? `[${L('{k} 运行中 {s}', {k: c.job.kind, s: c.job.step})}]\n` : `[${c.job.kind} ${c.job.error ? L('失败：') + c.job.error : L('完成')}]\n`) + c.job.lines.join('\n');
+      if (txt !== lastJobLines) { $('#caliblog').textContent = txt; $('#caliblog').scrollTop = 1e9; lastJobLines = txt; }
+    }
+    $('#calibhist').innerHTML = L('<b>最近存档（最多 3 份）：</b>') + (c.history.length ? c.history.map(h => `<div>${h.created} ${h.note || ''} <button class=sm onclick="calibRestore('${h.name}')">${L('恢复')}</button></div>`).join('') : L(' 无'));
+  } catch (e) { $('#calibstate').textContent = L('标定接口失败：{e}', {e}); }
+}
+
+// ---------------- new servos / robot description tab
+function setupLog(t) { $('#setuplog').textContent = t; }
+async function scanBus() {
+  setupLog(L('扫描中（约 5 秒，控制器要在卸力状态）…'));
+  const r = await (await fetch('/api/calib/scan')).json();
+  if (!r.ok) return setupLog(L('扫描失败：{e}', {e: r.error}));
+  const tb = $('#scantab tbody'); tb.innerHTML = '';
+  for (const v of r.servos) {
+    const bad = v.max_volt <= 8.5 ? '<span class=hot>' + L('7.4 V 版，不能用') + '</span>' : (v.max_volt < 12.9 ? '<span class=warm>' + L('过压上限偏低，需准备') + '</span>' : '<span class=good>' + L('正常') + '</span>');
+    tb.innerHTML += `<tr><td>${v.id}</td><td>${v.model}</td><td>${v.voltage ?? '—'}</td><td>${v.temp ?? '—'}</td><td>${v.pos ?? '—'}</td><td>${v.max_volt ?? '—'}</td><td>${v.max_temp ?? '—'}</td><td>${v.overload_pct ?? '—'}</td><td>${v.torque_enable ?? '—'}</td><td>${v.error && typeof v.error === 'string' ? v.error : bad}</td></tr>`;
+  }
+  setupLog(L('总线上 {n} 只舵机：{l}', {n: r.servos.length, l: r.servos.map(v => v.id).join(', ')}));
+}
+async function prepServo(label_c018 = false) {
+  const id = parseInt($('#newid_custom').value) || parseInt($('#newid').value);
+  const center = $('#prep_center').checked;
+  if (!label_c018 && !confirm(L('准备新舵机 → ID {id}。\n确认：已卸力，FE-URT-1 上只插着这一只新舵机（机器人的总线已拔下）？\n', {id}) +
+      (center ? L('舵机会上力慢慢转到中位，手别挡着舵盘。') : L('只改寄存器，舵机全程不上力、不会转。')))) return;
+  setupLog(L(center ? '准备中…（扫描约 5 秒 + 写参数 + 转中位）' : '准备中…（扫描约 5 秒 + 写参数，不转）'));
+  const r = await post('/api/calib/prep_servo', {id, label_c018, center});
+  if (r.ok === false && String(r.error).includes('LABEL_CHECK') && !label_c018) {
+    // 11-19: 过压上限 8.0 V 既可能是 7.4 V 版，也可能是出厂设成 8.0 V 的 12 V 版，寄存器分不出来，只能看外壳标签
+    if (confirm(L(`这只舵机的过压上限读出来是 8.0 V。\n寄存器分不出它是 7.4 V 版还是出厂设成 8.0 V 的 12 V 版，请看外壳标签：\n\n· 写 C018（12 V / 30 kg·cm）→ 点「确定」，把上限改到 13 V 继续\n· 写 C001 / C044 / C046 等 → 点「取消」，这是 7.4 V 版，不能用在 12 V 总线上，请先断电`))) return prepServo(true);
+    setupLog(L('已取消：标签不是 C018 的舵机不能用在 12 V 总线上，请先断它的电。'));
+    return;
+  }
+  const c = await (await fetch('/api/calib')).json();
+  const lines = c.job ? c.job.lines.join('\n') : '';
+  if (r.ok === false) { setupLog(L('失败：{e}', {e: r.error}) + '\n' + lines); alert(L('失败：{e}', {e: r.error})); return; }
+  setupLog(lines + '\n\n' + L('完成：ID {id}', {id: r.result.id}) + (r.result.joint ? ` (${NAMES[r.result.joint] || r.result.joint})` : '') + L('，过压上限 {v} V', {v: r.result.max_volt}) + (r.result.pos != null ? L('，中位读数 {p}。现在装舵盘（关节摆 0°），再换下一只。', {p: r.result.pos}) : L('，没转动。换下一只。')));
+  scanBus();
+}
+async function pollRobot() {
+  if (!$('#setup').classList.contains('active')) return;
+  try {
+    const r = await (await fetch('/api/robot')).json();
+    $('#robotstate').textContent = L('当前：{l}', {l: r.active_label});
+    const d = r.detect, b = $('#robotdetect');
+    if (d) {
+      b.style.display = '';
+      b.style.borderColor = d.choice ? 'var(--ok)' : 'var(--warn)';
+      b.innerHTML = L('<b>自动识别（{t}）：</b>', {t: d.time}) + d.reason + (d.answering && d.answering.length ? L('<br>应答的 ID：{l}', {l: d.answering.join(', ')}) : '') +
+        (d.switched ? L('<br>已从 {a} 切换到 {b}', {a: d.active_before, b: d.choice}) : (d.choice ? '' : L('<br>保持当前机型 {a}', {a: d.active_before || ''})));
+    } else b.style.display = 'none';
+    $('#robotlist').innerHTML = r.robots.map(x => x.active ? `<button class="ok" disabled>${L('● {n}：{l}（正在用）', {n: x.name, l: x.label})}</button>` :
+      `<button class="warn" onclick="useRobot('${x.name}')">${L('切换到 {n}：{l}', {n: x.name, l: x.label})}</button>`).join('') || '<span class=small>' + L('板上没有 config/robots/*.json（部署脚本会拷过来）') + '</span>';
+  } catch (e) { $('#robotstate').textContent = L('读取失败：{e}', {e}); }
+}
+async function detectRobot() {
+  const r = await post('/api/robot/detect', {});
+  if (r.ok === false) return alert(L('失败：{e}', {e: r.error}));
+  if (r.result.switched) { alert(L('识别为 {c}，服务重启中，6 秒后页面自动刷新', {c: r.result.choice})); setTimeout(() => location.reload(), 6000); }
+  else { alert(L('识别结果：{r}\n机型不变', {r: r.result.reason})); pollRobot(); }
+}
+async function useRobot(name) {
+  if (!confirm(L('切换到 {n}？\n只能卸力时切；站姿/蹲姿会清掉，标定会先存档；服务自己重启（约 5 秒）。', {n: name}))) return;
+  const r = await post('/api/robot/use', {name});
+  if (r.ok === false) return alert(L('失败：{e}', {e: r.error}));
+  alert(L('已切换，服务重启中，5 秒后页面自动刷新')); setTimeout(() => location.reload(), 6000);
+}
+
+// ---------------- battery gauge (11-17)
+// 3S pack of 18650 Li-ion cells.  The servos report the bus voltage (0.1 V steps); walking pulls it down for a moment, so
+// the gauge uses the 80th percentile of the last 20 s (the resting voltage, not the sag).  Thresholds match the controller:
+// volt_min_walk_v 10.5 V (3.5 V/cell) = no walking, volt_crouch_v 9.6 V = crouch.  On the bench power supply the number is
+// the supply's voltage, not a charge level.
+const BATT_CELLS = 3, BATT_WIN = 80;          // 80 polls x 0.25 s = 20 s
+const BATT_CURVE = [[4.20,100],[4.10,90],[4.00,80],[3.90,68],[3.80,55],[3.70,40],[3.60,25],[3.50,12],[3.40,5],[3.30,0]];
+const battHist = [];
+function battPercent(v) {
+  const c = v / BATT_CELLS;
+  if (c >= BATT_CURVE[0][0]) return 100;
+  for (let i = 1; i < BATT_CURVE.length; i++) {
+    const [v1, p1] = BATT_CURVE[i - 1], [v0, p0] = BATT_CURVE[i];
+    if (c >= v0) return Math.round(p0 + (p1 - p0) * (c - v0) / (v1 - v0));
+  }
+  return 0;
+}
+function battUpdate(volt) {
+  const el = $('#batt'); if (!el) return;
+  if (isFinite(volt) && volt > 1 && volt < 30) { battHist.push(volt); if (battHist.length > BATT_WIN) battHist.shift(); }
+  if (!battHist.length) { el.className = 'batt none'; el.querySelector('.txt').textContent = '—'; el.querySelector('.bv').textContent = ''; el.title = L('电量：没有舵机电压读数'); return; }
+  const sorted = [...battHist].sort((a, b) => a - b);
+  const v = sorted[Math.min(sorted.length - 1, Math.floor(0.8 * sorted.length))];
+  const p = battPercent(v);
+  el.className = 'batt ' + (p >= 40 ? 'good' : p >= 15 ? 'warm' : 'hot');
+  el.querySelector('.fill').style.width = Math.max(3, Math.round(30 * p / 100)) + 'px';
+  el.querySelector('.txt').textContent = `${p}%`;
+  el.querySelector('.bv').textContent = `· ${v.toFixed(1)} V`;
+  el.title = L('电量 {p}%（3 节 18650 串联，按最近 20 秒电压估算，现在 {v} V）\n10.5 V 以下禁止行走，9.6 V 以下自动蹲下。\n接电源适配器时显示的是适配器电压，百分比没有意义。', {p, v: volt.toFixed(1)});
+}
+
+// ---------------- global poll
+async function poll() {
+  try {
+    const s = await getState(); S = s;
+    const pill = $('#mode'); pill.textContent = s.mode + (s.walking ? L(' · 行走') : '') + (s.mode === 'policy' ? (s.policy && s.policy.live ? L(' · 网络接管') : L(' · 过渡中')) : ''); pill.className = 'pill ' + s.mode;
+    showCurModel(s);
+    wtWatchMode(s.mode);
+    // 11-26: the slider is a fraction of the loaded model's own top speed; show the m/s it gives and warn when it is below the
+    // model's stepping threshold (all the slow models 'walked and stopped' at the default 0.4 = 0.014 m/s, threshold 0.015)
+    { const sm = $('#speedmps'); if (sm) { if (s.policy && s.policy.net.cmd_ranges) { const top = s.policy.net.cmd_ranges.vx[1], v = parseFloat($('#speed').value) * top, th = s.policy.net.gait_cmd_threshold;
+        const low = th != null && th > 0 && v <= th * 1.2;
+        sm.innerHTML = L('= {v} cm/s（本模型最快 {t}）', {v: (v * 100).toFixed(1), t: (top * 100).toFixed(1)}) + (low ? L(' <b style="color:#c00">低于迈步门槛 {th} cm/s：会走走停停，请把速度往右拉</b>', {th: (th * 100).toFixed(1)}) : ''); } else sm.textContent = ''; } }
+    const pb = $('#policybtn'); if (pb) { pb.disabled = !s.policy; pb.title = s.policy ? L('RL 策略 {f} 第 {i} 轮；指令范围 vx {r} m/s', {f: s.policy.net.file, i: s.policy.net.iteration, r: s.policy.net.cmd_ranges.vx}) : L('没有加载策略（启动时 --policy 或 config/policy.npz）'); }
+    $('#fault').innerHTML = s.fault ? `<div class="banner alarm">${L('<b>故障已卸力并锁住：</b>')}${s.fault}<br><button class="warn sm" style="margin-top:6px" onclick="clearFault()">${L('原因已排除，清除故障')}</button></div>` : '';
+    $('#alarms').innerHTML = s.alarms.map(a => `<div class=alarm>⚠ ${a}</div>`).join('');
+    const im = s.imu, ie = $('#imu');
+    if (ie) ie.innerHTML = !im ? L('IMU：未接（/dev/ttyS1 没有数据）') : !im.ok ? L('IMU：<span class=hot>无数据</span>（{p} @ {b}）', {p: im.port, b: im.baud}) :
+      L('IMU 身体倾斜：前倾 <b>{x}°</b> · 左倾 <b>{y}°</b>（合 {t}°，≥20° 不走，≥40° 卸力）· 角速度 {g} °/s · {r} Hz · 零位 {z} ', {x: im.lean_x.toFixed(1), y: im.lean_y.toFixed(1), t: im.tilt.toFixed(1), g: `${im.gx} ${im.gy} ${im.gz}`, r: im.rate_hz || '?', z: im.zero.created || L('<span class=hot>未记录</span>')}) +
+      `<button class="sm ok" onclick="imuZero()">${L('站直时记录 IMU 零位')}</button>`;
+    const volt = Math.min(...Object.values(s.state).map(j => j.voltage || 99));
+    battUpdate(volt);
+    $('#summary').innerHTML = L('后端 <b>{be}</b> · 模式 <b>{m}</b> · 运行 {u}s · 拍 {t} · 慢拍 {l} · 脏温度读数 {d} · 电压 <b>{v}</b> · 标定 {c} · 步态相位 {p} ramp {r}<br>日志 {log}', {be: s.backend, m: s.mode, u: s.uptime, t: s.tick, l: s.loop_late, d: s.dirty_temp_reads, v: isFinite(volt)&&volt<99?volt.toFixed(1)+' V':'—', c: s.calibrated?L('已'):L('<span class=hot>未</span>'), p: s.gait.phase, r: s.gait.ramp, log: s.log}) + (s.last_error ? `<div class=alarm>${L('最近错误：{e}', {e: s.last_error})}</div>` : '');
+    const tb = $('#jointsTable tbody'); tb.innerHTML = '';
+    for (const n of jnames(s)) { const j = s.state[n]; const t = s.targets[n];
+      const temp = j ? j.temp : null; const cls = temp >= 60 ? 'hot' : temp >= 50 ? 'warm' : '';
+      const tq = j && j.torque != null ? (j.torque ? '<span class=warm>' + L('开') + '</span>' : L('关')) : '—';
+      tb.innerHTML += `<tr><td>${NAMES[n] || n}</td><td>${t!==undefined?deg(t):'—'}</td><td>${j?deg(j.pos):'<span class=hot>' + L('无应答') + '</span>'}</td><td class="${cls}">${j&&temp!=null?temp+'°C':'—'}</td><td>${j?(j.load).toFixed(0):'—'}</td><td>${j?j.voltage.toFixed(1):'—'}</td><td>${tq}</td></tr>`; }
+    if (!paramsBuilt) {
+      const six = !!s.gait.six_dof; PARAMS = (six ? PARAMS6 : PARAMS8).filter(k => k in s.gait.params);
+      $('#params').innerHTML = PARAMS.map(k => `<label>${k}<input type=number step=any id="p_${k}" value="${s.gait.params[k]}"></label>`).join(''); paramsBuilt = true;
+      document.querySelectorAll('.side').forEach(e => e.style.visibility = six ? 'visible' : 'hidden');
+      document.querySelectorAll('.card.six').forEach(e => e.style.display = six ? '' : 'none');
+      $('#drivenote').innerHTML = L('按住按钮才走（每 0.3 s 续命一次，松开/断网 0.8 s 内自动停）。第一次按会先花 2.5 秒蹲到行走姿态再迈步，松开 1.5 秒后站回站姿。') + '<br>' +
+        (six ? L('◀ ▶ 是<b>原地转</b>（髋偏航），斜向是边走边转，⇐ ⇒ 侧移。参数改了会存到板上 gait12.json。') : L('左/右转是<b>边走边转</b>：腿上没有髋偏航关节，原地转靠脚打滑，实际转不动。'));
+    }
+    if (s.limits) jointsUpdate(s);
+    const a = s.action, as = $('#actionstate');
+    if (as) as.textContent = a ? `${a.name} · ${a.phase} · ${Math.round(100 * a.progress)}%` + (a.aborted ? L(' · 收腿中') : '') : (s.action_last ? L('上一个：') + s.action_last : '');
+  } catch (e) { $('#summary').textContent = L('连接失败：{e}', {e}); }
+}
+const VOICE = 'http://' + location.hostname + ':8092';
+async function voice(path, body) { try { const r = await fetch(VOICE + path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})}); const j = await r.json(); if (!j.ok) $('#voicelast').textContent = '⚠ ' + (j.msg || L('失败')); pollVoice(); return j; } catch(e) { $('#voicestate').textContent = L('（语音服务连不上）'); } }
+async function pollVoice() {
+  try { const v = await (await fetch(VOICE + '/status')).json();
+    $('#voicestate').textContent = L(!v.key ? '（缺阿里百炼 Key）' : v.busy ? '（在说话…）' : v.listening ? '（在听）' : '（已停止）');
+    $('#voicelast').textContent = (v.heard ? L('听到：') + v.heard : '') + (v.said ? L('　｜　说：') + v.said : '') + (v.last && v.last.total_s ? '　｜　' + v.last.total_s + ' s' : '') + (v.error ? '　｜　⚠ ' + v.error : '');
+  } catch(e) { $('#voicestate').textContent = L('（语音服务连不上）'); }
+}
+async function camCall(path, body) { const r = await fetch(VOICE + path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})}); return r.json(); }
+function camShow(name) { const i = $('#camimg'); i.src = VOICE + '/photo/' + encodeURIComponent(name); i.style.display = ''; }
+async function camPhoto() {
+  $('#camresult').textContent = L('拍照中…');
+  try { const j = await camCall('/photo');
+    if (j.ok) { camShow(j.name); $('#camresult').textContent = L('已拍：{n}（{ms} ms）', {n: j.name, ms: j.ms}); } else $('#camresult').textContent = '⚠ ' + (j.msg || L('失败'));
+    camList();
+  } catch(e) { $('#camresult').textContent = L('（语音服务连不上）'); }
+}
+async function camLook(speak) {
+  $('#camresult').textContent = L('拍照并识别中…（约 5 秒）');
+  try { const j = await camCall('/recognize', {question: $('#camq').value, lang: speak ? $('#vlang').value : LANG, speak});
+    if (j.name) camShow(j.name);
+    $('#camresult').textContent = j.ok ? j.text + '　（' + (j.ms / 1000).toFixed(1) + ' s' + (speak && !j.spoken ? L('，它正忙，没说出来') : '') + '）' : '⚠ ' + (j.msg || L('失败'));
+    camList();
+  } catch(e) { $('#camresult').textContent = L('（语音服务连不上）'); }
+}
+async function camList() {
+  try { const j = await (await fetch(VOICE + '/photos')).json();
+    $('#camstate').textContent = j.camera ? '' : L('（没找到摄像头）');
+    $('#camlist').textContent = '';
+    if (j.photos.length) $('#camlist').append(L('最近的照片：'));
+    j.photos.slice(0, 8).forEach((p, k) => { const a = document.createElement('a'); a.href = '#'; a.textContent = (k ? ' · ' : ' ') + p.name.slice(6, 21); a.onclick = ev => { ev.preventDefault(); camShow(p.name); }; $('#camlist').append(a); });
+  } catch(e) { $('#camstate').textContent = L('（语音服务连不上）'); }
+}
+camList();
+setInterval(pollVoice, 1500); pollVoice();
+setInterval(poll, 250); poll();
+setInterval(pollCalib, 1000); pollCalib(); setInterval(() => { if ($('#calib').classList.contains('active')) pollArmsCalib(); }, 3000); pollArmsCalib();
+setInterval(pollRobot, 2000); pollRobot();
+try { const t = localStorage.getItem('tab'); if (t) showTab(t); } catch (e) {}
+
+// 12-02 network setup (minihumanoid/wifi.py): hotspot at boot when no Wi-Fi is known -> pick the home Wi-Fi here
+let WIFI = null;
+async function wifiRefresh() {
+  try {
+    const r = await (await fetch('/api/wifi')).json();
+    WIFI = r;
+    const el = document.getElementById('wifiStatus');
+    if (!r.ok) { el.textContent = L('网络设置不可用：{e}', {e: r.error || ''}); return; }
+    let s = r.mode === 'hotspot' ? L('热点模式：手机连 WiFi「{ap}」，打开 http://10.42.0.1:8090', {ap: r.hotspot_ssid})
+          : r.mode === 'client' ? L('已连接 WiFi「{s}」，地址 {ip}，也可以打开 http://{h}.local:8090', {s: r.ssid, ip: r.ip || '-', h: r.hostname})
+          : L('没有连接 WiFi');
+    if (r.eth_ip) s += ' · ' + L('有线 {ip}', {ip: r.eth_ip});
+    if (r.last && r.last.result) s += ' · ' + L('上次：{t} {r}', {t: r.last.at, r: r.last.result});
+    el.textContent = s;
+  } catch (e) {}
+}
+async function wifiScan() {
+  const sel = document.getElementById('wifiList');
+  sel.innerHTML = '<option>' + L('扫描中…') + '</option>';
+  let r = {};
+  try { r = await (await fetch('/api/wifi/scan')).json(); } catch (e) {}
+  sel.innerHTML = '<option value="">' + L('（选一个）') + '</option>';
+  for (const n of (r.networks || [])) {
+    const o = document.createElement('option');
+    o.value = n.ssid; o.textContent = n.ssid + '  ' + n.signal + '%' + (n.secured ? ' 🔒' : '');
+    sel.appendChild(o);
+  }
+  if (!r.ok && r.error) document.getElementById('wifiStatus').textContent = r.error;
+}
+async function wifiConnect() {
+  const ssid = document.getElementById('wifiSsid').value.trim(), pw = document.getElementById('wifiPw').value;
+  if (!ssid) { alert(L('先填 WiFi 名称')); return; }
+  const h = (WIFI && WIFI.hostname) || 'robot';
+  if (!confirm(L('机器人会离开热点去连「{s}」。连上后热点消失：请把手机连回这个 WiFi，再打开 http://{h}.local:8090。连不上热点会自动回来。继续？', {s: ssid, h: h}))) return;
+  const r = await post('/api/wifi/connect', {ssid: ssid, password: pw});
+  document.getElementById('wifiStatus').textContent = r && r.ok ? L('正在连接「{s}」…', {s: ssid}) : ((r && r.error) || '');
+}
+async function wifiHotspot(on) {
+  if (on && WIFI && WIFI.mode === 'client' && !confirm(L('切到热点后，当前连接会断开，手机要改连机器人的热点。继续？'))) return;
+  const r = await post('/api/wifi/hotspot', {on: on});
+  if (r && !r.ok) document.getElementById('wifiStatus').textContent = r.error || '';
+  wifiRefresh();
+}
+wifiRefresh();
+setInterval(wifiRefresh, 10000);
+</script>
+</body>
+</html>
