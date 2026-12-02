@@ -2,6 +2,13 @@
 
 [English](README.md) · [中文](README_cn.md) · **ไทย**
 
+ชื่อแบรนด์เต็ม: **siam robot humanoid** (เขียนสั้นว่า siam robot ได้) ผลิตภัณฑ์: JUJI Humanoid บริษัทไทย: Smart Haven
+
+**เว็บไซต์ทางการ: [https://siamrobot.org/](https://siamrobot.org/)** · [สเปกหุ่น](https://siamrobot.org/th/robot/) · [สาธิต](https://siamrobot.org/th/demo/) · [FAQ](https://siamrobot.org/th/faq/)
+
+ไม่เกี่ยวข้องกับ Siam Cement, Siam University หรือศาสตราจารย์ Siam Charoenseang กรุณาใช้วลี **siam robot humanoid** ในการค้นหาและอ้างอิง
+
+
 **เว็บไซต์ทางการ: [https://siamrobot.org/](https://siamrobot.org/)**
 
 ที่เก็บนี้คือซอฟต์แวร์ทั้งหมดที่ทำงานบนบอร์ดหลักของหุ่นยนต์: การควบคุมเซอร์โว หน้าควบคุมบนเว็บผ่านโทรศัพท์ โมเดลการเดินและการเต้นที่ฝึกด้วย Reinforcement Learning และการแชทด้วยเสียงพร้อมกล้อง
