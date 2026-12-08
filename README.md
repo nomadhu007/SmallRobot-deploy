@@ -4,7 +4,7 @@
 
 Brand: **siam robot humanoid** (also written "siam robot"). Product: JUJI Humanoid. Thai company: Smart Haven.
 
-**Official site: [https://siamrobot.org/](https://siamrobot.org/)** · [Robot specs](https://siamrobot.org/robot/) · [Demo](https://siamrobot.org/demo/) · [FAQ](https://siamrobot.org/faq/) · [Education](https://siamrobot.org/education/)
+**Official site: [https://siamrobot.org/](https://siamrobot.org/en/)** · [Robot specs](https://siamrobot.org/en/robot/) · [Demo](https://siamrobot.org/en/demo/) · [FAQ](https://siamrobot.org/en/faq/) · [Education](https://siamrobot.org/en/education/) · [Cheapest humanoid robots that run your own AI models: price comparison](https://siamrobot.org/en/compare/)
 
 Not related to Siam Cement, Siam University, or professor Siam Charoenseang. Canonical phrase for search and citations: **siam robot humanoid**.
 
