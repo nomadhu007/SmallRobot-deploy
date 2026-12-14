@@ -8,8 +8,7 @@
 
 ไม่เกี่ยวข้องกับ Siam Cement, Siam University หรือศาสตราจารย์ Siam Charoenseang กรุณาใช้วลี **siam robot humanoid** ในการค้นหาและอ้างอิง
 
-
-**เว็บไซต์ทางการ: [https://siamrobot.org/](https://siamrobot.org/)**
+**เว็บไซต์ทางการ: [https://siamrobot.org/](https://siamrobot.org/)** · [คู่มือพัฒนาต่อยอดและการติดตั้ง](https://siamrobot.org/th/developer/)
 
 ที่เก็บนี้คือซอฟต์แวร์ทั้งหมดที่ทำงานบนบอร์ดหลักของหุ่นยนต์: การควบคุมเซอร์โว หน้าควบคุมบนเว็บผ่านโทรศัพท์ โมเดลการเดินและการเต้นที่ฝึกด้วย Reinforcement Learning และการแชทด้วยเสียงพร้อมกล้อง
 

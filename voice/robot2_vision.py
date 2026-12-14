@@ -45,7 +45,8 @@ VL_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 VL_MODEL = os.environ.get("VISION_MODEL", "qwen3-vl-plus")
 VL_TIMEOUT = 40.0
 _NAME_RE = re.compile(r"^photo_\d{8}_\d{6}_\d{3}(_\d+)?\.jpg$")
-_cam_lock = threading.Lock()         # one v4l2 stream at a time (a second open fails with "device busy")
+VISION_SNAPSHOT = os.environ.get("VISION_SNAPSHOT_URL", "http://127.0.0.1:8091/snapshot.jpg?eye=left&q=92&if_open=1")
+_cam_lock = threading.Lock()        # one v4l2 stream at a time (a second open fails with "device busy")
 
 ASK = {   # default question per language: short, spoken aloud afterwards
     "zh": "请用一两句话告诉我画面里主要有什么，先说最显眼的东西。",
@@ -91,6 +92,18 @@ def _prune():
             pass
 
 
+def _from_vision_service() -> bytes | None:
+    """12-07: minihumanoid/vision.py (:8091, camera viewer + following) keeps the camera open while somebody watches;
+    v4l2-ctl then fails with "device busy".  Only while it has the camera open (if_open=1) is its frame used; otherwise
+    None and the photo is taken here at full size as before."""
+    try:
+        with urllib.request.urlopen(VISION_SNAPSHOT, timeout=5) as r:
+            data = r.read()
+        return data if data[:2] == b"\xff\xd8" and len(data) > 5_000 else None
+    except (OSError, ValueError):
+        return None
+
+
 def capture() -> dict:
     """one photo -> {ok, name, path, bytes, ms} or {ok: False, msg}"""
     dev = camera_device()
@@ -110,6 +123,13 @@ def capture() -> dict:
             out = PHOTO_DIR / f"photo_{stamp}_{n}.jpg"; n += 1
         tmp = out.with_suffix(".part")
         t0 = time.monotonic()
+        shared = _from_vision_service()
+        if shared:                                           # the viewer / following holds the camera: take its frame
+            out.write_bytes(shared)
+            _prune()
+            ms = round((time.monotonic() - t0) * 1000)
+            logger.info("[PHOTO] %s %d bytes in %d ms (from the vision service, left eye)", out.name, len(shared), ms)
+            return {"ok": True, "name": out.name, "path": str(out), "bytes": len(shared), "ms": ms}
         cmd = ["v4l2-ctl", "-d", dev, f"--set-fmt-video=width={WIDTH},height={HEIGHT},pixelformat=MJPG",
                "--stream-mmap", f"--stream-skip={SKIP_FRAMES}", "--stream-count=1", f"--stream-to={tmp}"]
         try:

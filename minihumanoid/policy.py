@@ -85,7 +85,8 @@ class PolicyNet:
                     iteration=m.get("iteration"), hidden=m.get("hidden"), obs_history=int(m.get("obs_history", 1)),
                     action_clip=m.get("action_clip"), dq_scale=m.get("dq_scale", 1.0), gait_period_s=m.get("gait_period_s"), deployable=m.get("deployable"),
                     cmd_ranges=m.get("cmd_ranges"), action_scale=m.get("action_scale"),
-                    gait_cmd_threshold=m.get("gait_cmd_threshold"))   # 11-26 for the web page: a speed below it does not step
+                    gait_cmd_threshold=m.get("gait_cmd_threshold"),   # 11-26 for the web page: a speed below it does not step
+                    stand_trim_deg=m.get("stand_trim_deg"), phase0=m.get("phase0"))
 
 
 def gravity_from_lean(lean_x_deg: float, lean_y_deg: float) -> tuple[float, float, float]:
@@ -125,6 +126,20 @@ class PolicyRunner:
         if off.max() > stand_tolerance_rad:
             bad = {n: (round(math.degrees(h), 2), round(math.degrees(s), 2)) for n, h, s in zip(self.names, home, self.stand) if abs(h - s) > stand_tolerance_rad}
             raise ValueError(f"robot home pose != policy stand pose (deg robot/policy): {bad} - the policy's zero action is its stand pose")
+        # 12-03 (user: every real fall of robot No. 3 is FORWARD - "lean the initial posture less and test"): optional meta
+        # stand_trim_deg {joint name suffix: deg} added to the policy's stand pose AFTER the home-pose check, e.g.
+        # {"ankle_pitch": 1.5} = 1.5 deg less dorsiflexion on both ankles -> the whole body leans 1.5 deg less while the policy
+        # drives (rl/trim_policy_stand.py writes such a copy of a model).  No key: nothing changes.
+        self.stand_trim_deg = {}
+        for key, v in (m.get("stand_trim_deg") or {}).items():
+            v = float(v)
+            if not -5.0 <= v <= 5.0:
+                raise ValueError(f"stand_trim_deg {key}: {v} deg outside +-5")
+            hit = [i for i, n in enumerate(self.names) if n.endswith(str(key))]
+            if not hit:
+                raise ValueError(f"stand_trim_deg: no joint ends with {key!r}")
+            self.stand[hit] += math.radians(v)
+            self.stand_trim_deg[str(key)] = v
         self.scale = float(m["action_scale"])
         self.rate_hz = float(m.get("rate_hz", 50.0))
         r = m["cmd_ranges"]
@@ -148,7 +163,13 @@ class PolicyRunner:
         self.gait_rate_ref = m.get("gait_rate_ref_speed")
         self.gait_rate_max = float(m.get("gait_rate_max", 1.0))
         self.gait_reverse = bool(m.get("gait_reverse", False))
-        self.phase = 0.0
+        # 12-04 optional meta phase0 (0..1, default 0): where the gait clock rests at the start / after reset.  The policy is a
+        # left-right mirror-symmetric function, but mirror(state at phase p) = state at phase p + 0.5 - so with the clock resting
+        # at 0 every model stands in ONE of its two mirror stances (R51_d it112800: both hip yaws +20 / +18 deg) and starts its
+        # first step with the same leg.  phase0 = 0.5 runs the exact mirror image: on the robot it tells a policy / clock
+        # asymmetry (the failing turn direction flips) from a robot asymmetry (it stays).  tests/test_policy_phase0.py
+        self.phase0 = float(m.get("phase0", 0.0)) % 1.0
+        self.phase = self.phase0
         self.moving = False
         # 11-25 arm swing (training variant arm_swing, srlab gait_imitation): the arm servos are not in the policy; their
         # targets follow q_ref(phase) while the clock runs and the stand pose at zero command, slewed.  meta arm_swing =
@@ -176,7 +197,7 @@ class PolicyRunner:
         self.prev_q = None
         self.frames = []
         self.steps = 0
-        self.phase = 0.0
+        self.phase = self.phase0
         self.moving = False
         if self.arm:
             self.arm_tgt = self.arm_stand_q.copy()

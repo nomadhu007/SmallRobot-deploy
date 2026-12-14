@@ -48,6 +48,15 @@ added = [e for e in new if e.get("file") not in have]
 json.dump(cur + added, open(dst, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print(f"release models ({len(new)}): {len(added)} added to config/policies/models.json, {len(new) - len(added)} already listed")
 EOF
+    # 12-13 user: a new robot must walk right after calibration (students) - no model chosen yet (no config/policy.npz)
+    # -> the release entry marked "default": true becomes the boot model.  A model already chosen on the board is kept.
+    if [ ! -s "$APP/config/policy.npz" ]; then
+        def="$(python3 -c "import json,sys; print(next((e['file'] for e in json.load(open(sys.argv[1],encoding='utf-8')) if e.get('default')), ''))" "$SRC/models.json")"
+        if [ -n "$def" ] && [ -s "$DST/$def" ]; then
+            cp "$DST/$def" "$APP/config/policy.npz.tmp" && mv "$APP/config/policy.npz.tmp" "$APP/config/policy.npz"
+            echo "default walking model: $def -> config/policy.npz (loaded at the next start)"
+        fi
+    fi
 else
     echo "release models: none released for robot '$ROBOT'"
 fi

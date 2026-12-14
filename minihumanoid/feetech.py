@@ -520,11 +520,11 @@ class FakeBus(FeetechBus):
             if reg == REG_ACC and len(data) == 7:
                 r[REG_GOAL_POS] = data[1] | (data[2] << 8)
                 if r[REG_TORQUE_ENABLE]:
-                    r[REG_PRESENT_POS] = r[REG_GOAL_POS]
+                    r[REG_PRESENT_POS] = (r[REG_GOAL_POS] - self._ofs(r)) % TICKS   # goal is in the offset frame, like reads
             elif len(data) == 2:
                 r[reg] = data[0] | (data[1] << 8)
                 if reg == REG_GOAL_POS and r[REG_TORQUE_ENABLE]:
-                    r[REG_PRESENT_POS] = r[reg]
+                    r[REG_PRESENT_POS] = (r[reg] - self._ofs(r)) % TICKS
             else:
                 r[reg] = data[0]
                 if reg == REG_ID:
@@ -538,7 +538,7 @@ class FakeBus(FeetechBus):
             if r is not None:
                 r[REG_GOAL_POS] = int(pos)
                 if r[REG_TORQUE_ENABLE]:
-                    r[REG_PRESENT_POS] = int(pos)
+                    r[REG_PRESENT_POS] = (int(pos) - self._ofs(r)) % TICKS
 
     def sync_read(self, ids, reg=REG_PRESENT_POS, n=11):
         return {i: [self.regs[i][REG_STATUS]] + self._state_bytes(self.regs[i]) for i in ids if i in self.regs}

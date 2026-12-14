@@ -105,6 +105,7 @@ CITY = os.environ.get("VOICE_CITY", "曼谷")
 LOG_DIR = Path(os.environ.get("VOICE_LOG_DIR", str(HERE.parent / "logs")))              # 12-02: next to the controller's logs
 KEY_FILE = Path(os.environ.get("VOICE_KEY_FILE", str(Path.home() / ".dashscope_key")))
 PORT = int(os.environ.get("VOICE_PORT", "8092"))
+ASR_MODEL = os.environ.get("VOICE_ASR_MODEL", "").strip()     # 12-07 optional streaming model (see Voice._new_asr)
 # 11-28 (user: "too quiet, turn it to the maximum"): the card's PCM is at 100 % (+3.9 dB) and the TTS has no volume
 # field, so the PCM is amplified before aplay: x VOICE_GAIN, but never above PEAK_CAP of full scale (no clipping)
 GAIN = float(os.environ.get("VOICE_GAIN", "3.0"))
@@ -515,7 +516,13 @@ class VadGate:
         if self.t - self.last_voice > SILENCE_TO_END:
             spoke = self.last_voice - self.began
             if spoke < MIN_SPEECH:
+                # 12-07 robot No. 4: "小二，你好..." with a pause after the wake word: "小二" alone (0.30 s) was dropped
+                # as a click and the rest was "ignored (no wake word)".  The short clip (and the silence after it)
+                # goes back into the pre-roll, so the next utterance is sent WITH it; a real click just rides along.
+                keep = bytes(self.captured)
                 self.reset()
+                for i in range(max(0, len(keep) - self.preroll.maxlen * FRAME_BYTES), len(keep), FRAME_BYTES):
+                    self.preroll.append(keep[i:i + FRAME_BYTES])
                 return ("short", spoke)
             return ("end", "静音 %.1fs" % SILENCE_TO_END)
         if self.t - self.began > MAX_UTTERANCE:
@@ -1010,7 +1017,11 @@ class Voice:
             self._close_asr(asr)
 
     def _new_asr(self):
-        return create_asr(StreamingASRConfig(api_key=self.key, language=self.lang))
+        # 12-07 optional VOICE_ASR_MODEL (unset = streaming_asr picks by language, as before): robot No. 4's HK MIC
+        # (hardware noise suppression) got '' from paraformer-realtime-v2 on every turn, only the one-shot fallback
+        # recognised (+2..3 s); the LeLamp's DSP mic had the same and only fun-asr-realtime coped.  Thai keeps gummy.
+        model = ASR_MODEL if ASR_MODEL and not (self.lang or "zh").lower().startswith("th") else ""
+        return create_asr(StreamingASRConfig(api_key=self.key, language=self.lang, model=model))
 
     def _open_asr(self, frames, g, thr):
         self.sessions += 1
@@ -1260,6 +1271,22 @@ def resume(v) -> dict:
     return r
 
 
+def set_card_volume() -> None:
+    """12-07 robot No. 4: its USB "HK MIC" card comes up with the PCM playback at 0 of 999, which is MUTE (closed-loop test:
+    nothing audible at 0, the reply transcribed word for word at 999); robot No. 2's card started at 100 %.  Optional:
+    VOICE_CARD_VOLUME (e.g. "100%") sets the card's 'PCM' control at start; unset = the card is left as it is."""
+    vol = os.environ.get("VOICE_CARD_VOLUME", "").strip()
+    if not vol:
+        return
+    card = CARD.split("CARD=", 1)[1].split(",", 1)[0] if "CARD=" in CARD else CARD.split(":", 1)[-1].split(",", 1)[0]
+    r = subprocess.run(["amixer", "-c", card, "sset", "PCM", vol], capture_output=True, text=True)
+    level = [l.strip() for l in r.stdout.splitlines() if "Playback" in l and "[" in l][-1:]
+    if r.returncode != 0:
+        logger.error("[VOLUME] amixer -c %s sset PCM %s failed (%d): %s", card, vol, r.returncode, r.stderr.strip()[:200])
+    else:
+        logger.info("[VOLUME] card %s PCM playback set to %s: %s", card, vol, level[0] if level else "?")
+
+
 def main():
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     fmt = logging.Formatter("[%(asctime)s] %(levelname)s %(name)s: %(message)s")
@@ -1269,6 +1296,7 @@ def main():
     root.addHandler(fh); root.addHandler(sh)
     logger.info("robot2 voice on :%d, card %s, llm %s, key %s, listening OFF until /start", PORT, CARD, LLM_MODEL,
                 "present" if V.key else "MISSING")
+    set_card_volume()
     if V.key:
         from lelamp_httpclient import KeepAlive
         cs = [client(V.key, n) for n in ("llm", "tts", "tts2")]

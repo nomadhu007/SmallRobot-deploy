@@ -68,6 +68,9 @@ class RobotConfig:
     arm_swing_sign: dict = field(default_factory=dict)
     head_servo_ids: dict = field(default_factory=dict)      # 11-30 robot No. 3: name -> id (hold servos, calibration jog page)
     gripper_servo_ids: dict = field(default_factory=dict)
+    # 12-07 robot No. 4 (opt-in): arm joint -> rad of the model's arm stand pose measured from the calibration-jig pose.
+    # "Record arm home" with the jig in place then saves the stand pose directly (ServoBackend.record_arm_home).
+    arm_home_from_jig: dict = field(default_factory=dict)
     # 12-01 robot No. 3 (opt-in extensions, absent = the behaviour every other robot has; open-closed: robot No. 2 keeps
     # its path untouched).  stand_pose_override: joint -> rad of the STAND mode pose only (the policy's stand pose /
     # robot home stay what the policy was trained on).  policy_entry: {"skip_stand_blend": bool - enter RL from the
@@ -75,6 +78,16 @@ class RobotConfig:
     # blend from the entry pose to the network's targets}.
     stand_pose_override: dict = field(default_factory=dict)
     policy_entry: dict = field(default_factory=dict)
+    # 12-08 robot No. 4 opt-in: an arm dance only plays with its leg compensation file (config/dances/legcomp/<name>/<dance>.npz,
+    # rl/r4_tools/r4_dance_legcomp.py) made for this stand pose - 'hello' tipped No. 4 over forward without one.  False = the
+    # dances play as before (every other robot).
+    dance_require_legcomp: bool = False
+    # 12-08 head in the dances: sign per head joint (+1: + = servo ticks up = head UP on robot No. 4); empty = head columns refused
+    head_dance_sign: dict = field(default_factory=dict)
+    # 12-08 songs: a dance file with an 'audio' entry plays <dances>/<audio> through this ALSA device while it dances
+    dance_audio_card: str = "plughw:CARD=MIC,DEV=0"
+    # 12-08: the card's PCM volume set before a song (the voice service sets it only when it runs; after a boot it was 0 %)
+    dance_audio_volume: str = "100%"
     # 12-01 robot No. 3 opt-in: the policy heading hold only acts once the forward command is above the policy's gait
     # threshold (below it the hold's turn started the gait clock: stepping on the spot, falls at joystick 0.2..0.3)
     heading_hold_needs_gait: bool = False
@@ -206,9 +219,14 @@ def load_config(robot_json: str | Path, calib_json: str | Path | None = None) ->
                       arm_swing_sign={k: int(v) for k, v in (d.get("arm_swing_sign") or {}).items() if k != "note"},
                       head_servo_ids={k: int(v) for k, v in (d.get("head_servo_ids") or {}).items() if k != "note"},
                       gripper_servo_ids={k: int(v) for k, v in (d.get("gripper_servo_ids") or {}).items() if k != "note"},
+                      arm_home_from_jig={k: float(v) for k, v in (d.get("arm_home_from_jig") or {}).items() if k != "note"},
                       stand_pose_override={k: float(v) for k, v in (d.get("stand_pose_override") or {}).items() if k != "note"},
                       policy_entry={k: v for k, v in (d.get("policy_entry") or {}).items() if k != "note"},
-                      heading_hold_needs_gait=bool(d.get("heading_hold_needs_gait", False)))
+                      heading_hold_needs_gait=bool(d.get("heading_hold_needs_gait", False)),
+                      dance_require_legcomp=bool(d.get("dance_require_legcomp", False)),
+        head_dance_sign={k: int(v) for k, v in (d.get("head_dance_sign") or {}).items() if k != "note" and int(v) in (1, -1)},
+        dance_audio_card=str(d.get("dance_audio_card", "plughw:CARD=MIC,DEV=0")),
+        dance_audio_volume=str(d.get("dance_audio_volume", "100%")))
     bad = sorted(set(cfg.stand_pose_override) - {j.name for j in joints})
     if bad:
         raise ValueError(f"stand_pose_override: unknown joints {bad}")

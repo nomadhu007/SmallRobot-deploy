@@ -86,7 +86,12 @@ def main(argv=None):
     lim_file = Path(cfg_dir) / "limits.json"        # 11-19: joint speed limit set from the web page (/api/limits)
     if lim_file.exists():
         try:
-            v = float(json.loads(lim_file.read_text(encoding="utf-8"))["max_joint_speed_radps"])
+            _lj = json.loads(lim_file.read_text(encoding="utf-8"))
+            _sw = _lj.get("sway_pause")                     # 12-12 sway pause switch from the web page
+            if _sw and len(_sw) == 3:
+                limits.sway_side_deg, limits.sway_fwd_deg, limits.sway_rate_dps = (float(x) for x in _sw)
+                print(f"limits {lim_file}: sway pause {_sw}")
+            v = float(_lj.get("max_joint_speed_radps", limits.max_joint_speed_radps))
             lo, hi = Controller.SPEED_LIMIT_RANGE
             if lo <= v <= hi:
                 limits.max_joint_speed_radps = v

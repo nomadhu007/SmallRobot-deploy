@@ -47,6 +47,7 @@ sudo install -m 644 "$APP/install/99-humanoid.rules" /etc/udev/rules.d/99-humano
 sudo udevadm control --reload-rules && sudo udevadm trigger
 sleep 1
 ls -l /dev/humanoid_bus 2>/dev/null || echo "WARNING: /dev/humanoid_bus not present yet (FE-URT-1 unplugged?) - rule installed, replug the adapter"
+sudo bash "$APP/install/serial_console_off.sh"     # 12-14: Pi login console on the IMU's UART -> no IMU, RL falls back to hold
 
 # network: hotspot when no known Wi-Fi at boot + Wi-Fi setup from the control page (NetworkManager boards only - never
 # installs NetworkManager itself: switching the network stack on a board reached over that network cuts it off)

@@ -37,6 +37,36 @@ ARM_DANCE_STEP = 30           # ticks per control tick: the generator's 1.8 rad/
 ARM_DANCE_MAX = 1750          # ticks (154 deg) from the recorded home
 ARM_JOG_SECONDS = 4.0
 ARM_JOG_LOAD = 35.0           # % (an arm pushed into the body)
+# 12-08 (robot No. 4: a knock in 'hello', then the whole servo bus died 11 s into 'party'; the arms had NO load limit while
+# dancing - only the jog had one): every tick one arm servo (round robin) reports position + load in one read; the same
+# servo at >= ARM_DANCE_LOAD on two reads in a row, or not answering twice, stops the dance (arms creep back to the home).
+ARM_DANCE_LOAD = 60.0         # % of the servo's maximum torque
+# 12-08 (user: dances with the head moving too, singing along): a dance may carry head columns (cfg.head_servo_ids, e.g.
+# 'head_pitch'), direction from cfg.head_dance_sign (robot No. 4: +1 = tick up = head UP, checked by the user with the jog
+# 16:36).  Kept small: the head has no measured range.
+HEAD_DANCE_MAX = 200          # ticks (17.6 deg) from the recorded home
+
+
+def dance_from_home(joint_names, q, home_from_hanging: dict, step_ticks: float = ARM_DANCE_STEP / 2) -> list:
+    """12-08 robot No. 4: the dances are rad from 'arm hanging down', but No. 4's recorded arm home is the model's arm STAND
+    (cfg.arm_home_from_jig: shoulder roll +-8, elbow -25 deg from the jig's hanging pose).  Played as they are, every pose
+    came out with the elbow 25 deg and the shoulder 8 deg further.  Returns the trajectory relative to the recorded home:
+    q - home_from_hanging, with a cosine lead-in from the home to the first pose and a lead-out back to the home (the dance
+    starts and ends hanging, i.e. away from this home), each sample step <= step_ticks.  No entry -> q unchanged."""
+    s = [float(home_from_hanging.get(n, 0.0) or 0.0) for n in joint_names]
+    rows = [[float(v) for v in row] for row in q]
+    if not rows or not any(s):
+        return rows
+    rows = [[v - sk for v, sk in zip(row, s)] for row in rows]
+    step = step_ticks * 2 * math.pi / 4096.0
+
+    def ramp(a, b):
+        d = max(abs(y - x) for x, y in zip(a, b))
+        n = max(1, math.ceil(math.pi / 2 * d / step))        # a cosine ramp's steepest step is pi/2 x the mean step
+        return [[x + (y - x) * (1 - math.cos(math.pi * i / n)) / 2 for x, y in zip(a, b)] for i in range(1, n)]
+
+    zero = [0.0] * len(s)
+    return [zero] + ramp(zero, rows[0]) + rows + ramp(rows[-1], zero) + [zero]
 
 
 class ServoBackend:
@@ -109,6 +139,7 @@ class ServoBackend:
             return
         goals = self.cfg.ticks(targets)
         self._arm_jog_tick()
+        self._dance_guard()
         for sid, home in self.hold_home.items():                # arms: creep to the recorded home (or the swing goal), hold it
             g = self.hold_goal.get(sid)
             dest, step = (self.arm_dest[sid], ARM_WIDE_STEP if getattr(self, "arm_wide", False) else ARM_SWING_STEP) if sid in self.arm_dest else (home, ARM_HOME_STEP)
@@ -121,7 +152,7 @@ class ServoBackend:
         if self.dance:                                          # one sample per tick; after the last one the arms creep home
             self.dance["i"] += 1
             if self.dance["i"] >= self.dance["n"]:
-                self.dance_last = dict(name=self.dance["name"], end="done", samples=self.dance["n"])
+                self.dance_last = dict(name=self.dance["name"], end="done", samples=self.dance["n"], peak_load=self._dance_peaks())
                 self.dance = {}
         goals.update(self.hold_goal)                            # arms: re-send the held pose every tick
         self.bus.sync_write_goals(goals, self.speed, self.acc)
@@ -206,6 +237,26 @@ class ServoBackend:
             if max(r) - min(r) > 8:
                 raise BusError(f"id {sid}: unstable position readings {r} after centring; nothing saved")
             ticks[sid] = sorted(r)[1]
+        # 12-07 robot No. 4: the calibration jig holds the arms at 0 deg (straight down, elbow straight) while the model's arm
+        # stand is roll +-8 / elbow -25 deg.  arm_home_from_jig (robot json, joint -> rad of the stand pose measured from the
+        # jig pose) moves the recorded home there in the same click, through the verified arm_swing_sign.  Robots without the
+        # key record the pose as posed by hand, as before.
+        jig = getattr(self.cfg, "arm_home_from_jig", {}) or {}
+        jig_shift = {}
+        if jig:
+            sign, ids = getattr(self.cfg, "arm_swing_sign", {}) or {}, getattr(self.cfg, "arm_servo_ids", {}) or {}
+            for n, rad in jig.items():
+                if str(n).startswith("_") or n == "note":
+                    continue
+                sid, sg = ids.get(n), sign.get(n)
+                if sid not in ticks or sg not in (1, -1):
+                    raise BusError(f"arm_home_from_jig: {n} has no arm servo id / verified sign; nothing saved")
+                dv = int(round(sg * float(rad) * 4096.0 / (2 * math.pi)))
+                if abs(dv) > ARM_HOME_SHIFT_MAX or not 300 <= ticks[sid] + dv <= 3796:
+                    raise BusError(f"arm_home_from_jig: {n} {dv:+d} ticks from {ticks[sid]} out of range; nothing saved")
+                jig_shift[sid] = dv
+            for sid, dv in jig_shift.items():
+                ticks[sid] += dv
         created = time.strftime("%Y-%m-%d %H:%M:%S")
         f = self.arm_home_file()
         if f is not None:
@@ -213,7 +264,8 @@ class ServoBackend:
                 f.with_name(f"arm_home.before_{time.strftime('%m%d_%H%M%S')}.json").write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
             f.write_text(json.dumps(dict(created=created, ticks={str(k): v for k, v in ticks.items()},
                                          before_centring={str(k): v for k, v in before.items()},
-                                         servo_offset_old_new={str(k): v for k, v in offsets.items()}), indent=1) + "\n", encoding="utf-8")
+                                         servo_offset_old_new={str(k): v for k, v in offsets.items()},
+                                         jig_to_stand_ticks={str(k): v for k, v in jig_shift.items()}), indent=1) + "\n", encoding="utf-8")
             back = {int(k): int(v) for k, v in json.loads(f.read_text(encoding="utf-8"))["ticks"].items()}
             if back != ticks:
                 raise BusError("arm_home.json read back differently; not used")
@@ -276,12 +328,17 @@ class ServoBackend:
 
     def dance_start(self, name: str, joint_names: list, q) -> dict:
         """11-26: play an arm dance.  q: (N, len(joint_names)) rad per control tick, 0 = the arm's recorded home, the model's
-        sign convention.  Needs torque on, a complete recorded home and verified arm_swing_sign; one dance at a time."""
-        sign, ids = getattr(self.cfg, "arm_swing_sign", {}) or {}, getattr(self.cfg, "arm_servo_ids", {}) or {}
+        sign convention.  Needs torque on, a complete recorded home and verified arm_swing_sign; one dance at a time.
+        12-08: head columns (cfg.head_servo_ids names) with cfg.head_dance_sign, at most HEAD_DANCE_MAX from the home."""
+        sign = {**(getattr(self.cfg, "arm_swing_sign", {}) or {}), **(getattr(self.cfg, "head_dance_sign", {}) or {})}
+        heads = {k: v for k, v in (getattr(self.cfg, "head_servo_ids", {}) or {}).items() if k != "note"}
+        ids = {**(getattr(self.cfg, "arm_servo_ids", {}) or {}), **heads}
         if not self.enabled or not self.hold_home or self.hold_skipped:
             raise BusError("dance refused: torque off, no recorded arm home, or an arm was left where it was")
         if self.dance or self.arm_jog or self.arm_dest:
             raise BusError("dance refused: a dance, a jog or the arm swing is active")
+        jig = {k: v for k, v in (getattr(self.cfg, "arm_home_from_jig", {}) or {}).items() if k != "note"}
+        q = dance_from_home(joint_names, q, jig)                # 12-08: home = arm stand on robot No. 4, not 'hanging'
         off = {}
         for k, n in enumerate(joint_names):
             sid, sg = ids.get(n), sign.get(n)
@@ -292,19 +349,50 @@ class ServoBackend:
                 raise BusError("dance refused: empty or non-finite trajectory")
             col = [int(round(sg * v * 4096.0 / (2 * math.pi))) for v in vals]
             h = self.hold_home[sid]
-            if max(abs(v) for v in col) > ARM_DANCE_MAX or h + min(col) < 150 or h + max(col) > 3946:
-                raise BusError(f"dance refused: {n} leaves +-{ARM_DANCE_MAX} ticks from its home or the encoder range")
+            cap = HEAD_DANCE_MAX if n in heads else ARM_DANCE_MAX
+            if max(abs(v) for v in col) > cap or h + min(col) < 150 or h + max(col) > 3946:
+                raise BusError(f"dance refused: {n} leaves +-{cap} ticks from its home or the encoder range")
             if abs(col[0]) > ARM_DANCE_STEP * 4 or max(abs(b - a) for a, b in zip(col, col[1:] + col[-1:])) > ARM_DANCE_STEP:
                 raise BusError(f"dance refused: {n} does not start at the home or jumps more than {ARM_DANCE_STEP} ticks in one tick")
             off[sid] = col
-        self.dance = dict(name=str(name), off=off, i=0, n=len(next(iter(off.values()))))
+        self.dance = dict(name=str(name), off=off, i=0, n=len(next(iter(off.values()))),
+                          peak={sid: 0.0 for sid in off}, hot={sid: 0 for sid in off}, mute={sid: 0 for sid in off}, k=0)
         self.dance_last = {}
         return dict(name=str(name), samples=self.dance["n"], seconds=round(self.dance["n"] / 50.0, 1))
 
     def dance_stop(self, why: str = "stopped") -> None:
         if self.dance:
-            self.dance_last = dict(name=self.dance["name"], end=why, samples=self.dance["i"])
+            self.dance_last = dict(name=self.dance["name"], end=why, samples=self.dance["i"], peak_load=self._dance_peaks())
         self.dance = {}
+
+    def _dance_peaks(self) -> dict:
+        names = {v: k for k, v in {**(getattr(self.cfg, "arm_servo_ids", {}) or {}),
+                                   **(getattr(self.cfg, "head_servo_ids", {}) or {})}.items() if k != "note"}
+        return {names.get(sid, str(sid)): round(v, 1) for sid, v in (self.dance.get("peak") or {}).items()}
+
+    def _dance_guard(self) -> None:
+        """12-08: arm load limit while dancing (ARM_DANCE_LOAD).  One arm servo per tick: present position, speed and load in
+        one 6-byte read (registers 56..61); stops the dance on two over-limit or two missing answers in a row of one servo."""
+        d = self.dance
+        if not d:
+            return
+        sids = sorted(d["off"])
+        sid = sids[d["k"] % len(sids)]
+        d["k"] += 1
+        try:
+            p = self.bus.read(sid, 56, 6)[1]
+            load = ((p[4] | (p[5] << 8)) & 0x3FF) / 10.0        # 0.1 %, bit 10 = direction
+            d["mute"][sid] = 0
+        except (BusError, IndexError):
+            d["mute"][sid] += 1
+            if d["mute"][sid] >= 2:
+                self.dance_stop(f"arm servo {sid} did not answer twice: dance stopped, arms back to the home")
+            return
+        d["peak"][sid] = max(d["peak"][sid], load)
+        d["hot"][sid] = d["hot"][sid] + 1 if load >= ARM_DANCE_LOAD else 0
+        if d["hot"][sid] >= 2:
+            self.dance_stop(f"arm servo {sid} load {load:.0f} % >= {ARM_DANCE_LOAD:.0f} % twice (arm blocked / hit the body): "
+                            f"dance stopped, arms back to the home")
 
     def arm_jog_start(self, sid: int, offset: int, seconds: float = 2.0) -> dict:
         """11-26: arm servo sid goes to its recorded home + offset ticks (at 44 deg/s), stays, and returns after `seconds`.
@@ -471,6 +559,12 @@ SERVO_MODELS = {
     "sts3215_r3_1201": dict(armature=0.028, damping=0.03, frictionloss=0.05, kp=17.8, kv=0.0, latency_ticks=3, stall_nm=1.9,
                             no_load_radps=4.71, profile=dict(acc=11.2, kw=2.0, k_hold=60.0, acc_up=11.5),
                             pitch=dict(armature=0.028, damping=0.03, frictionloss=0.05, kp=17.8, kv=0.0), pitch_extra_latency_ticks=0),
+    # 12-03 robot No. 3 walking under load (R51_d it112800, joystick 0.4, robot log 12-03 16:09): joint lag behind the target hip
+    # pitch 119 / knee 142 / ankle pitch 119 / hip roll 116 / ankle roll 129 ms.  r3_1201 (latency 3, from the leg-in-air step test):
+    # 142 / 170 / 141 / 127 / 143; latency 2: 124 / 152 / 125 / 108 / 126; latency 1: 94 / 130 / 101 / 79 / 106.  Same model, 2 ticks.
+    "sts3215_r3_1203": dict(armature=0.028, damping=0.03, frictionloss=0.05, kp=17.8, kv=0.0, latency_ticks=2, stall_nm=1.9,
+                            no_load_radps=4.71, profile=dict(acc=11.2, kw=2.0, k_hold=60.0, acc_up=11.5),
+                            pitch=dict(armature=0.028, damping=0.03, frictionloss=0.05, kp=17.8, kv=0.0), pitch_extra_latency_ticks=0),
     "sts3215_fw1124_lo": dict(armature=0.028, damping=0.03, frictionloss=0.05, kp=17.8, kv=0.0, latency_ticks=2, stall_nm=1.9,
                               no_load_radps=4.71, profile=dict(acc=7.0, kw=4.5, k_hold=60.0, acc_up=6.0),
                               pitch=dict(armature=0.028, damping=0.03, frictionloss=0.05, kp=17.8, kv=0.0), pitch_extra_latency_ticks=0),
@@ -546,6 +640,12 @@ class SimBackend:
         # 11-22 (sts3215_fw1122): the firmware's speed command cannot jump - it ramps at acc_up rad/s^2 (state per actuator)
         self.acc_up = float(self.profile.pop("acc_up", 0.0)) if self.profile is not None else 0.0
         self._wcmd = None
+        # 12-07 optional gear backlash (rad, total free play; scalar or {joint-name key: rad}).  The STS3215 encoder sits on
+        # the output shaft, so the servo loop cannot see the play: when its torque reverses, the motor first crosses the gap
+        # unloaded (at the no-load speed) and the output gets no torque meanwhile.  Off (None) = the old behaviour.
+        self._bl_cfg = (sm or {}).get("backlash_rad") if sm else None
+        self.backlash = None
+        self._bl_side = None
         mujoco.mj_forward(self.m, self.d)
         self.act = {mujoco.mj_id2name(self.m, mujoco.mjtObj.mjOBJ_ACTUATOR, i): i for i in range(self.m.nu)}
         self.act_qadr = [self.m.jnt_qposadr[self.m.actuator_trnid[i, 0]] for i in range(self.m.nu)]
@@ -586,6 +686,15 @@ class SimBackend:
             for i, n in enumerate(names):
                 if key in n:
                     self.stall[i] *= float(sc)
+        if self._bl_cfg:
+            bl = np.zeros(len(names))
+            for i, n in enumerate(names):
+                if isinstance(self._bl_cfg, dict):
+                    bl[i] = max((float(v) for k, v in self._bl_cfg.items() if k in (n or "")), default=0.0)
+                else:
+                    bl[i] = float(self._bl_cfg)
+            self.backlash = bl / 2.0                   # half play each side of centre
+            self._bl_side = np.zeros(len(names))       # motor minus output angle, within +-half play
         self.latency = max(0, int(latency_ticks))
         self.pending: list[dict] = []
         self.pending_pitch: list[dict] = []    # the pitch chain's extra delay (sts3215_real)
@@ -627,7 +736,7 @@ class SimBackend:
                 return False
             goal[int(self.m.jnt_qposadr[j])] = float(v) - (float(stand[n]) if real_home and n in stand else 0.0)
         self.arm_goal = goal
-        self.arm_wide = bool(wide)
+        self.arm_wide, self.arm_creep = bool(wide), False
         return True
 
     # ----------------------------------------------------------------
@@ -672,12 +781,70 @@ class SimBackend:
         self.enabled = False
         return None
 
+    def _backlash(self, tau):
+        """torque reaching the output through the gear play (see backlash_rad); updates the motor-side gap state"""
+        np = self.np
+        h, side = self.backlash, self._bl_side
+        w_free = np.minimum(self.w0, 50.0) * self.m.opt.timestep     # unloaded motor crossing the gap
+        push = np.sign(tau)
+        engaged = (push * side >= h - 1e-9) & (push != 0)
+        side[:] = np.where(engaged, push * h, np.clip(side + push * w_free, -h, h))
+        side[h <= 0] = 0.0
+        return np.where(engaged | (h <= 0), tau, 0.0)
+
+    def dance_start(self, name: str, joint_names: list, q) -> dict:
+        """12-08: the arm dance the way ServoBackend plays it (dance_from_home, the arm stand of cfg.arm_home_from_jig as 0,
+        one sample per tick, wide slew), so a sim check runs Controller.dance and its leg compensation unchanged.  Model
+        convention: 0 = arm hanging, so the absolute joint = the jig stand + the dance."""
+        if getattr(self, "dance", None):
+            raise BusError("dance refused: a dance is active")
+        jig = {k: v for k, v in (getattr(self.cfg, "arm_home_from_jig", {}) or {}).items() if k != "note"}
+        q = dance_from_home(joint_names, q, jig)
+        heads = {k for k in (getattr(self.cfg, "head_servo_ids", {}) or {}) if k != "note"}
+        adr, keep = {}, []
+        for k, n in enumerate(joint_names):
+            j = self.mujoco.mj_name2id(self.m, self.mujoco.mjtObj.mjOBJ_JOINT, n)
+            if j < 0 and n in heads:
+                j = self.mujoco.mj_name2id(self.m, self.mujoco.mjtObj.mjOBJ_JOINT, "H_" + n)   # head_pitch -> H_head_pitch
+                if j < 0:
+                    continue                                    # 12-08: a model without a head joint ignores the head column
+            if j < 0:
+                raise BusError(f"dance refused: no joint {n!r} in the model")
+            adr[n] = int(self.m.jnt_qposadr[j]); keep.append(k)
+        names = [joint_names[k] for k in keep]
+        self.dance = dict(name=str(name), names=names, adr=adr, home={n: float(jig.get(n, 0.0)) for n in names},
+                          q=[[float(r[k]) for k in keep] for r in q], i=0, n=len(q))
+        return dict(name=str(name), samples=len(q), seconds=round(len(q) / 50.0, 1))
+
+    def dance_stop(self, why: str = "stopped") -> None:
+        d = getattr(self, "dance", None)
+        if d:                                # 12-11: as ServoBackend - a stopped dance's arms creep back to the home at
+            self.arm_goal = {d["adr"][n]: d["home"][n] for n in d["names"]}     # ARM_HOME_STEP (they stayed where they were)
+            self.arm_creep = True
+        self.dance = {}
+
+    def _dance_tick(self) -> None:
+        d = getattr(self, "dance", None)
+        if not d:
+            return
+        i = d["i"]
+        row = d["q"][min(i, d["n"] - 1)] if i < d["n"] else [0.0] * len(d["names"])
+        self.arm_goal = {d["adr"][n]: d["home"][n] + row[k] for k, n in enumerate(d["names"])}
+        self.arm_wide, self.arm_creep = True, False
+        d["i"] += 1
+        if d["i"] >= d["n"]:
+            self.arm_goal = {d["adr"][n]: d["home"][n] for n in d["names"]}     # arms rest at the stand pose
+            self.dance = {}
+
     def tick(self, dt: float, deadline: float) -> None:
         if self.steps_per_tick is None:
             self.steps_per_tick = max(1, int(round(dt / self.m.opt.timestep)))
         np = self.np
+        self._dance_tick()
         if self.arm_goal:
             lim = (ARM_WIDE_RADPS if getattr(self, "arm_wide", False) else ARM_SWING_RADPS) * dt
+            if getattr(self, "arm_creep", False):
+                lim = ARM_HOME_STEP * 2 * math.pi / 4096.0          # per tick, as the servo backend's creep to the arm home
             for a, v in self.arm_goal.items():
                 self.m.qpos_spring[a] += min(lim, max(-lim, v - self.m.qpos_spring[a]))
         for _ in range(self.steps_per_tick):
@@ -703,6 +870,8 @@ class SimBackend:
                     self.m.actuator_biasprm[:, 0] = pr["kw"] * (self._wcmd - self.d.qvel[self.dof])
                 else:
                     self.m.actuator_biasprm[:, 0] = profile_torque(e, self.d.qvel[self.dof], **self.profile)
+                if self.backlash is not None:
+                    self.m.actuator_biasprm[:, 0] = self._backlash(self.m.actuator_biasprm[:, 0])
             self.mujoco.mj_step(self.m, self.d)
         for sd, gi in self.foot_geoms.items():
             if gi >= 0:

@@ -86,6 +86,17 @@ class SafetyLimits:
                                       # gait-generator tests / bring-up without a policy.
     # IMU (11-05): body lean from the pelvis IMU, zeroed in the stand pose
     lean_stop_walk_deg: float = 20.0  # leaning this much: no walking / action
+    # 12-12 (user: "晃动有点大的时候先停一下，稳住了再走"): sway pause in mode policy.  Deviation = lean - its 3 s moving
+    # average (each model's own steady lean drops out).  Any of side dev / fore-aft dev / roll-or-pitch rate over its limit ->
+    # the walk/turn command fades to 0 in sway_down_s (the policy balances in place); all three back under half their
+    # limit for sway_calm_s -> the command fades back in over sway_resume_s.  0 = off (default).  Real 12-11/12 logs:
+    # normal walking p99.5 side dev 6.3 deg / fore-aft 9.6 / rate 67 deg/s; about half the falls exceed that 0.3..2 s before.
+    sway_side_deg: float = 0.0
+    sway_fwd_deg: float = 0.0
+    sway_rate_dps: float = 0.0
+    sway_calm_s: float = 1.0
+    sway_down_s: float = 0.3
+    sway_resume_s: float = 1.0
     fall_deg: float = 40.0            # FAULT "fall": torque off + latch (11-04: the gait kept flailing on the floor and pulled
     fall_hold_s: float = 0.1          #   the servo bus down to 8.1 V); held this long so one hit/bump does not drop the robot
     # heading hold (11-05): walking straight turned right at ~8.6 deg/s on the real robot (symmetric servo tracking, so foot
@@ -173,7 +184,11 @@ class RunLog:
             w = csv.writer(f)
             w.writerow(["t", "mode", "vx", "turn", "vy", "phase"] + [f"tgt_{n}" for n in self.names] + [f"pos_{n}" for n in self.names]
                        + [f"temp_{n}" for n in self.names] + [f"load_{n}" for n in self.names] + ["volt", "ok"]
-                       + ["imu_lean_x", "imu_lean_y", "imu_yaw", "imu_gx", "imu_gy", "imu_gz"] + ["wall_ms", "late_ms"])
+                       + ["imu_lean_x", "imu_lean_y", "imu_yaw", "imu_gx", "imu_gy", "imu_gz"] + ["wall_ms", "late_ms"]
+                       # 12-04 appended (the readers go by column name): the turn command the heading hold adds while walking
+                       # straight (robot No. 3 turns left ~1.5 x and right ~0.4 x the command - the hold hides it in straight
+                       # walking) and the policy's own gait clock (the "phase" column is the scripted gait's, 0 under a policy)
+                       + ["turn_hold", "policy_phase"])
             # fsync once a second from this thread: 11-03 two hard power cuts lost the last ~20 s of CSV and the whole event
             # log (the page cache was never written; the file ended in NUL bytes), i.e. exactly the seconds that mattered
             last_sync = time.monotonic()
@@ -420,6 +435,16 @@ class Controller:
             self.fault = ""
             return True
 
+    SWAY_DEFAULT = (5.5, 9.0, 60.0)    # 12-12 sway pause on: side dev deg, fore-aft dev deg, roll/pitch rate deg/s (~real p99; judge sim Q122 soft right leg falls 7 -> 1 of 12, 6.5/10/70 gave 4)
+
+    def set_sway(self, on: bool, limits=None) -> list:
+        """12-12 web switch for the sway pause (_sway_gate).  on: limits (default SWAY_DEFAULT); off: all 0."""
+        v = [float(x) for x in (limits or self.SWAY_DEFAULT)] if on else [0.0, 0.0, 0.0]
+        with self._lock:
+            self.lim.sway_side_deg, self.lim.sway_fwd_deg, self.lim.sway_rate_dps = v
+        self.log.event(f"sway pause {'ON' if on else 'off'}: side {v[0]} deg, fwd {v[1]} deg, rate {v[2]} deg/s")
+        return v
+
     SPEED_LIMIT_RANGE = (0.5, 4.71)     # rad/s; 4.71 = STS3215 datasheet no-load speed (the default)
 
     def set_speed_limit(self, radps: float) -> float:
@@ -448,7 +473,11 @@ class Controller:
         with self._lock:
             st = {n: dict(v) for n, v in self.state.items()}
             tg = dict(self.targets) if self.targets else {}
-            return dict(mode=self.mode, requested=self.requested, cmd=self.cmd, cmd_age=round(self.now - self.cmd_time, 2),
+            sw = getattr(self, "_sway", None) or {}
+            return dict(sway=dict(on=bool(self.lim.sway_side_deg or self.lim.sway_fwd_deg or self.lim.sway_rate_dps),
+                                  limits=[self.lim.sway_side_deg, self.lim.sway_fwd_deg, self.lim.sway_rate_dps],
+                                  paused=bool(sw.get("paused")), n=int(sw.get("n", 0))),
+                        mode=self.mode, requested=self.requested, cmd=self.cmd, cmd_age=round(self.now - self.cmd_time, 2),
                         walking=self.gait.walking, stance=self.stance, stance_blend=self.blend_kind,
                         action=(dict(name=self.action.name, phase=self.action.phase, progress=self.action.progress,
                                      aborted=self.action.aborted) if self.action else
@@ -503,6 +532,8 @@ class Controller:
     def _tick(self):
         self.tick += 1
         self.now += self.dt
+        if getattr(self, "dance_audio", None) is not None and self.tick % 10 == 0:
+            self._dance_audio_check()
         lim = self.lim
         with self._lock:
             req, self.requested = self.requested, None
@@ -583,6 +614,9 @@ class Controller:
                 g = self._run_action()
             elif self.mode == "stand":
                 g = self._stand_or_walk(vx, turn, vy)
+                if not self.gait.walking:
+                    g = self._dance_legs(g)                     # 12-08: arm dance leg compensation (no dance: unchanged)
+                self._dance_report()
             elif self.gait.walking:                             # crouch requested mid-walk: let the generator ramp out
                 self.gait.set_command(0.0, 0.0)
                 g = self.gait.step(self.dt)
@@ -628,7 +662,8 @@ class Controller:
                          + ([imu["lean_x"], imu["lean_y"], round(self.yaw_gyro, 2), imu["gx"], imu["gy"], imu["gz"]] if imu and imu["ok"] else [""] * 6)
                          # 11-08: t is the controller clock (+dt per tick) and cannot show a stall; real time + how late
                          # the previous tick ran let a fall be checked against loop hiccups (loop_late 0.1 % of ticks)
-                         + [round((time.monotonic() - self.t0) * 1000.0, 1), round(self.last_late_ms, 1)])
+                         + [round((time.monotonic() - self.t0) * 1000.0, 1), round(self.last_late_ms, 1)]
+                         + [round(float(self.turn_hold), 3), round(float(getattr(self.policy, "phase", 0.0) or 0.0), 3) if self.policy is not None else ""])
             self._vmin = float("inf")
 
     def _fault(self, reason: str, state: dict):
@@ -715,6 +750,45 @@ class Controller:
             self.last_error = f"{type(e).__name__}: {e}"
             self.log.event(f"mode {old} -> {mode} FAILED: {self.last_error}; staying in {old}")
 
+    def _sway_gate(self, imu: dict | None, cmd: tuple) -> tuple:
+        """12-12 sway pause (limits sway_*; MINI_SWAY_PAUSE="side,fwd,rate" overrides, for the judge sim).  Off: cmd unchanged."""
+        lim = self.lim
+        env = os.environ.get("MINI_SWAY_PAUSE", "").strip()
+        side, fwd, rate = ([float(x) for x in env.split(",")] if env else [lim.sway_side_deg, lim.sway_fwd_deg, lim.sway_rate_dps])
+        if side <= 0 and fwd <= 0 and rate <= 0:
+            return cmd
+        st = getattr(self, "_sway", None)
+        if st is None or st["t_live"] != self.policy_live_t:
+            st = self._sway = dict(t_live=self.policy_live_t, bx=None, by=None, paused=False, calm=None, scale=1.0, n=0)
+        if imu and imu.get("ok"):
+            lx, ly = float(imu["lean_x"]), float(imu["lean_y"])
+            if st["bx"] is None:
+                st["bx"], st["by"] = lx, ly
+            k = self.dt / 3.0
+            st["bx"] += k * (lx - st["bx"]); st["by"] += k * (ly - st["by"])
+            dx, dy = abs(lx - st["bx"]), abs(ly - st["by"])
+            r = max(abs(float(imu.get("gx", 0.0))), abs(float(imu.get("gy", 0.0))))
+            over = (side > 0 and dy > side) or (fwd > 0 and dx > fwd) or (rate > 0 and r > rate)
+            calm = (side <= 0 or dy < side / 2) and (fwd <= 0 or dx < fwd / 2) and (rate <= 0 or r < rate / 2)
+            if over:
+                if not st["paused"]:
+                    st["n"] += 1
+                    self.log.event(f"sway pause #{st['n']}: side dev {dy:.1f} deg, fwd dev {dx:.1f} deg, rate {r:.0f} deg/s -> command 0 until calm {lim.sway_calm_s} s")
+                st["paused"], st["calm"] = True, None
+            elif st["paused"]:
+                if calm:
+                    st["calm"] = self.now if st["calm"] is None else st["calm"]
+                    if self.now - st["calm"] >= lim.sway_calm_s:
+                        st["paused"] = False
+                        self.log.event(f"sway pause #{st['n']} over: command back in {lim.sway_resume_s} s")
+                else:
+                    st["calm"] = None
+        tgt = 0.0 if st["paused"] else 1.0
+        step = self.dt / max(1e-3, lim.sway_down_s if tgt < st["scale"] else lim.sway_resume_s)
+        st["scale"] = max(tgt, st["scale"] - step) if tgt < st["scale"] else min(tgt, st["scale"] + step)
+        s = st["scale"]
+        return (cmd[0] * s, cmd[1] * s, cmd[2] * s) if len(cmd) == 3 else tuple(c * s for c in cmd)
+
     def _policy_tick(self, state: dict, imu: dict | None, cmd: tuple, alarms: list[str]) -> dict[str, float] | None:
         """Mode policy.  Entry blend into the policy's stand pose (foot-space, blend_s), then the network every tick.
         Alarms that stop the gait (temp / volt / load / lean) zero the command - the policy keeps balancing in place.
@@ -733,6 +807,7 @@ class Controller:
                            # 11-08: after a boot the file is just policy.npz - name the model so the test records can
                            f"[model {pr.net.meta.get('run')} it{pr.net.meta.get('iteration')}] [servo acc {self.servo_acc}]")
         quiet = any(a.startswith(("temp", "volt", "load", "lean")) for a in alarms)
+        cmd = self._sway_gate(imu, cmd)
         try:
             g = pr.step(state, imu, (0.0, 0.0, 0.0) if quiet else cmd, self.dt)
         except ValueError as e:
@@ -1113,14 +1188,212 @@ class Controller:
         z = np.load(f, allow_pickle=False)
         if int(z["fps"]) != int(round(self.rate)):
             raise RuntimeError(f"dance {name} is sampled at {int(z['fps'])} Hz, the controller runs at {self.rate:.0f}")
+        comp = self._dance_legcomp(str(name), Path(folder))
         r = self.backend.dance_start(str(name), [str(n) for n in z["arm_names"]], z["arm_q"].tolist())
-        self.log.event(f"dance {name}: {r['samples']} samples, {r['seconds']} s")
+        if comp is not None and len(comp["q"]) != int(r["samples"]):      # the backend plays dance_from_home's length
+            why = f"leg compensation has {len(comp['q'])} samples, the dance plays {r['samples']}"
+            if getattr(self.cfg, "dance_require_legcomp", False):
+                self.backend.dance_stop(why)
+                raise RuntimeError(f"dance {name} refused: {why} (dance_require_legcomp)")
+            self.log.event(f"dance {name}: {why} - playing without leg compensation")
+            comp = None
+        self.dance_comp = comp
+        self._dance_audio_start(str(name), Path(folder), z)
+        self.log.event(f"dance {name}: {r['samples']} samples, {r['seconds']} s"
+                       + (f", leg compensation {comp['names']} {comp['lo_deg']:+.1f}..{comp['hi_deg']:+.1f} deg" if comp else ""))
         return r
+
+    DANCE_LEG_MAX_DEG = 20.0            # leg compensation: largest offset from the stand pose (the default tracks: ankle pitch)
+    DANCE_LEG_RATE_DPS = 60.0           # ... and how fast the controller lets an offset move (also the creep back to 0)
+    DANCE_LEG_FULL_MAX_DEG = 35.0       # 12-11 a track that asks for more (max_offset_deg / rate_dps in its file): hard caps
+    DANCE_LEG_FULL_RATE_DPS = 120.0
+    DANCE_LEG_FULL_HOLD_S = 2.0         # ... stopped mid-dance: the legs keep their pose this long while the arms creep home
+    DANCE_LEG_FULL_RETURN_DPS = 10.0    # (44 deg/s), then the largest offset goes back this slowly, the others in proportion
+
+    def _dance_legcomp(self, name: str, folder) -> dict | None:
+        """12-08 (robot No. 4 fell forward in 'hello'): the dance's leg compensation track, <folder>/legcomp/<robot>/<name>.npz
+        (rl/r4_tools/r4_dance_legcomp.py) - per sample offsets added to the stand pose so the CoM stays over the feet while the
+        arms reach forward.  Checked here: made for THIS stand pose, known leg joints, |offset| <= 20 deg (the sample count
+        against what the backend plays: Controller.dance).
+        Missing / not matching: None, unless the robot json sets dance_require_legcomp (then the dance is refused).
+        12-11 (xmas1 as an open-loop dance: all 12 leg joints, knee bends on every beat - offsets to 28 deg, 73 deg/s): a track
+        file may carry max_offset_deg and rate_dps (rl/r4_tools/r4_xmas_openloop.py).  Then the offsets may reach max_offset_deg
+        (<= 35) and move at rate_dps (<= 120) instead of 20 deg / 60 deg/s, every sample must stay 2 deg inside the joint
+        limits, and a stopped dance brings all leg joints back to the stand pose TOGETHER (_dance_legs).  Files without the
+        two entries (every dance before xmas1) are checked and played exactly as before."""
+        import json
+        import math
+        import numpy as np
+        need = bool(getattr(self.cfg, "dance_require_legcomp", False))
+        f = folder / "legcomp" / self.cfg.name / f"{name}.npz"
+        why = ""
+        if not f.exists():
+            why = f"no leg compensation file legcomp/{self.cfg.name}/{name}.npz"
+        else:
+            z = np.load(f, allow_pickle=False)
+            names, q = [str(n) for n in z["leg_names"]], np.asarray(z["leg_q"], float)
+            made_for = json.loads(str(z["stand_pose_json"]))
+            now = {k: round(v, 6) for k, v in sorted((getattr(self.cfg, "stand_pose_override", {}) or {}).items())}
+            known = {j.name for j in self.cfg.joints}
+            full = "max_offset_deg" in z.files or "rate_dps" in z.files
+            max_deg = float(z["max_offset_deg"]) if "max_offset_deg" in z.files else self.DANCE_LEG_MAX_DEG
+            rate_dps = float(z["rate_dps"]) if "rate_dps" in z.files else self.DANCE_LEG_RATE_DPS
+            if q.ndim != 2 or q.shape[1] != len(names) or len(q) == 0:
+                why = f"leg compensation shape {q.shape} does not match its {len(names)} joints"
+            elif made_for != now:
+                why = "leg compensation was made for another stand pose (re-run rl/r4_tools/r4_dance_legcomp.py)"
+            elif not set(names) <= known:
+                why = f"leg compensation joints {sorted(set(names) - known)} unknown"
+            elif full and not (0.0 < max_deg <= self.DANCE_LEG_FULL_MAX_DEG and 0.0 < rate_dps <= self.DANCE_LEG_FULL_RATE_DPS):
+                why = (f"leg track asks for {max_deg:g} deg / {rate_dps:g} deg/s, the controller allows "
+                       f"{self.DANCE_LEG_FULL_MAX_DEG:g} / {self.DANCE_LEG_FULL_RATE_DPS:g}")
+            elif not np.all(np.isfinite(q)) or float(np.max(np.abs(q))) > math.radians(max_deg) + 1e-9:
+                why = f"leg compensation offsets non-finite or beyond {max_deg:g} deg"
+            elif full and float(np.max(np.abs(np.diff(q, axis=0)), initial=0.0)) > math.radians(rate_dps) * self.dt + 1e-9:
+                why = f"leg track moves faster than its rate_dps {rate_dps:g} deg/s"
+            elif full and (why := self._dance_leg_limits(names, q)):
+                pass
+            else:
+                out = dict(dance=name, names=names, q=q, lo_deg=math.degrees(float(q.min())), hi_deg=math.degrees(float(q.max())))
+                if full:
+                    out.update(rate=math.radians(rate_dps), together=True)
+                return out
+        if need:
+            raise RuntimeError(f"dance {name} refused: {why} (dance_require_legcomp)")
+        self.log.event(f"dance {name}: {why} - playing without leg compensation")
+        return None
+
+    def _dance_leg_limits(self, names: list, q) -> str:
+        """a full leg track (12-11): stand pose + offset of every sample at least 2 deg inside the joint's limits ('' = ok)"""
+        import math
+        over = {k: v for k, v in (getattr(self.cfg, "stand_pose_override", {}) or {}).items() if isinstance(v, (int, float))}
+        joints = {j.name: j for j in self.cfg.joints}
+        m = math.radians(2.0)
+        for k, n in enumerate(names):
+            j = joints[n]
+            base = float(over.get(n, j.home_rad))
+            lo, hi = base + float(q[:, k].min()), base + float(q[:, k].max())
+            if lo < j.lower_rad + m or hi > j.upper_rad - m:
+                return (f"leg track takes {n} to {math.degrees(lo):+.1f}..{math.degrees(hi):+.1f} deg, limits "
+                        f"{math.degrees(j.lower_rad):+.1f}..{math.degrees(j.upper_rad):+.1f} (2 deg margin)")
+        return ""
+
+    def _dance_report(self) -> None:
+        """12-08: one event when a dance ends (done / stopped by the arm load limit / stopped), with each arm joint's peak load"""
+        last = getattr(self.backend, "dance_last", None) or {}
+        if last and last is not getattr(self, "_dance_reported", None):
+            self._dance_reported = last
+            self.log.event(f"dance {last.get('name')} end: {last.get('end')} after {last.get('samples')} samples, "
+                           f"arm peak load % {last.get('peak_load', {})}")
+
+    def _dance_legs(self, g: dict) -> dict:
+        """add the playing dance's leg compensation (Controller.dance) to the stand targets; after the dance ends or is stopped
+        the offsets creep back to 0 at 60 deg/s.  No dance / no compensation: g unchanged.
+        12-11 a full leg track (_dance_legcomp: rate / together): follows the track at its own rate_dps.  Stopped mid-dance
+        (button / arm load limit) the leg pose still balances arms that are up or forward, and the arms need up to 3.5 s to
+        creep home: the offsets are held DANCE_LEG_FULL_HOLD_S, then shrink in proportion (largest one at
+        DANCE_LEG_FULL_RETURN_DPS) so the legs go back through poses of one straight line.  Sim, calibrated body: back at
+        once (60 or 10 deg/s) fell forward about 1 s after a stop at 20.5 / 30 / 44.5 s."""
+        comp, off = getattr(self, "dance_comp", None), getattr(self, "dance_leg_off", None)
+        if comp is None and not off:
+            return g
+        d = getattr(self.backend, "dance", None) or {}
+        want = {}
+        step = 1.0472 * self.dt                                  # 60 deg/s
+        if comp is not None and d.get("name") == comp["dance"]:
+            i = min(int(d.get("i", 0)), len(comp["q"]) - 1)
+            want = {n: float(comp["q"][i, k]) for k, n in enumerate(comp["names"])}
+            step = float(comp.get("rate", 1.0472)) * self.dt
+            self.dance_leg_together = bool(comp.get("together", False))
+        elif comp is not None:
+            self.dance_comp = None                               # the dance is over (done / stopped / refused)
+        off = dict(off or {})
+        big = max((abs(v) for v in off.values()), default=0.0)
+        if want:
+            self.dance_leg_held = 0
+        if not want and getattr(self, "dance_leg_together", False) and big > 1e-6:
+            self.dance_leg_held = getattr(self, "dance_leg_held", 0) + 1
+            if self.dance_leg_held * self.dt > self.DANCE_LEG_FULL_HOLD_S:
+                k = max(0.0, 1.0 - math.radians(self.DANCE_LEG_FULL_RETURN_DPS) * self.dt / big)    # all reach 0 in the same tick
+                off = {n: v * k for n, v in off.items()}
+        else:
+            for n in set(off) | set(want):
+                cur, w = off.get(n, 0.0), want.get(n, 0.0)
+                off[n] = cur + max(-step, min(step, w - cur))
+        off = {n: v for n, v in off.items() if abs(v) > 1e-6 or n in want}
+        self.dance_leg_off = off
+        if not off:
+            self.dance_leg_together = False
+            return g
+        out = dict(g)
+        for n, v in off.items():
+            if n in out:
+                out[n] = out[n] + v
+        return out
 
     def dance_stop(self) -> None:
         if hasattr(self.backend, "dance_stop"):
             self.backend.dance_stop("stopped by the user")
             self.log.event("dance stopped")
+        self._dance_audio_kill("dance stopped")
+
+    def _dance_audio_start(self, name: str, folder, z) -> None:
+        """12-08 (user: dances that sing along): a dance file with an 'audio' entry (a wav next to it in the dances folder,
+        rl/r4_tools/r4_song.py) is played with aplay on cfg.dance_audio_card from the first dance sample; the dance file was made
+        with the song's timing.  No entry: silent as before.  A missing file / aplay error is logged, the dance goes on."""
+        import subprocess
+        self._dance_audio_kill("a new dance")
+        if "audio" not in getattr(z, "files", []):
+            return
+        f = folder / str(z["audio"])
+        if f.suffix != ".wav" or f.parent != folder or not f.exists():
+            self.log.event(f"dance {name}: song {f.name} missing - dancing without it")
+            return
+        import re
+        m = re.search(r"CARD=([^,]+)", self.cfg.dance_audio_card)
+        vol = str(getattr(self.cfg, "dance_audio_volume", "") or "")
+        if m and vol:                                                # 12-08: after a boot the card's PCM was at 0 % (silent)
+            try:
+                r = subprocess.run(["amixer", "-c", m.group(1), "sset", "PCM", vol], capture_output=True, text=True, timeout=2)
+                if r.returncode != 0:
+                    self.log.event(f"dance {name}: amixer PCM {vol} failed: {r.stderr.strip()[:120]}")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                self.log.event(f"dance {name}: amixer failed ({e})")
+        try:
+            self.dance_audio = subprocess.Popen(["aplay", "-q", "-D", self.cfg.dance_audio_card, str(f)],
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            self.dance_audio_name = name
+            self.log.event(f"dance {name}: singing {f.name} on {self.cfg.dance_audio_card}")
+        except OSError as e:
+            self.dance_audio = None
+            self.log.event(f"dance {name}: aplay failed ({e}) - dancing without the song")
+
+    def _dance_audio_check(self) -> None:
+        """every 10 ticks while a song plays: it ended by itself (log an aplay error), or the dance was stopped early (kill it)"""
+        p = self.dance_audio
+        rc = p.poll()
+        if rc is not None:
+            err = (p.stderr.read() or b"").decode(errors="replace").strip()[-200:] if p.stderr else ""
+            if rc != 0:
+                self.log.event(f"dance {getattr(self, 'dance_audio_name', '')}: aplay exit {rc} {err}")
+            self.dance_audio = None
+            return
+        d = getattr(self.backend, "dance", None) or {}
+        if d.get("name") != getattr(self, "dance_audio_name", None):
+            last = getattr(self.backend, "dance_last", None) or {}
+            if last.get("end") != "done":                            # stopped / load limit / torque off: the song stops too
+                self._dance_audio_kill(f"dance ended: {last.get('end', self.mode)}")
+
+    def _dance_audio_kill(self, why: str) -> None:
+        p = getattr(self, "dance_audio", None)
+        if p is not None and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=0.5)
+            except Exception:                                        # noqa: BLE001 - never block the control loop longer
+                p.kill()
+            self.log.event(f"song stopped: {why}")
+        self.dance_audio = None
 
     def arm_home_shift(self, joints: dict) -> dict:
         """11-26: move the recorded home of arm joints by ticks (joint name -> ticks); standing or torque off, never walking."""
@@ -1233,6 +1506,9 @@ class Controller:
                 alarms.append(f"servo {n} status 0x{err:02x}")
                 if err & 0b101100:                                   # temperature / current / overload bits of the servo itself
                     self._fault(f"servo {n} status 0x{err:02x} (overheat/overcurrent/overload)", state)
+        if self.imu is None and self.policy is not None and getattr(self.backend, "kind", "") == "servo":
+            # 12-14 robot No. 5: no IMU -> every RL start fell back to hold with only "IMU not ok" in the log; say it on the page
+            alarms.append("IMU 没有数据：不能 RL 行走（查 IMU 杜邦线，图 docs/img/imu_wiring_40pin.png：1 脚 3.3V→VCC、6 脚→GND、8 脚→IMU RX、10 脚→IMU TX，IMU 灯亮）")
         volts = [s.get("voltage") for s in state.values() if s.get("voltage")]
         if volts:
             v = min(volts)

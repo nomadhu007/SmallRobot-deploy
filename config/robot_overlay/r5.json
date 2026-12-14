@@ -1,0 +1,15 @@
+{
+  "_note": "12-13 robot No. 5 (Raspberry Pi 3B, hostname juji-robot5, Waveshare Bus Servo Adapter (A) on USB -> /dev/humanoid_bus): the 12 leg servos only, arms / head are printed-fixed (output/mini_humanoid_r5/README_cn.md). Legs = robot No. 4's r4_legs_robot_ankle2.json (same leg files, same servo IDs assumed - verify with the jog buttons before torque-on walking). No hold servos, no arm swing, no dances. stand_pose_override copied from robot No. 4 (same legs; robot No. 5's CoM without arm servos is not measured yet - check the stand on the robot).",
+  "name": "mini_humanoid_r5_legs_ankle2",
+  "hold_ids": [],
+  "heading_hold_needs_gait": true,
+  "stand_pose_override": {
+    "L_hip_pitch": -0.471239,
+    "R_hip_pitch": -0.471239,
+    "L_knee": 0.698132,
+    "R_knee": 0.698132,
+    "L_ankle_pitch": -0.436332,
+    "R_ankle_pitch": -0.436332,
+    "note": "copied from r4.json (12-07 robot No. 4 user-confirmed stand: hip -27 / knee 40 / ankle -25)"
+  }
+}

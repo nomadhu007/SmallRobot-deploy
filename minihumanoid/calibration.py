@@ -17,6 +17,8 @@ import threading
 import time
 
 from .config import K, RobotConfig
+
+SEAM_MARGIN_TICKS = 57             # 5 deg: a joint's design travel must stay this far from the encoder's 0/4095 seam
 from .feetech import BusError, REG_GOAL_POS, REG_PRESENT_TEMP, REG_P_GAIN, REG_D_GAIN, REG_I_GAIN, TICKS
 
 GUARD_LOAD_PCT = 60.0      # one joint moving slowly: anything above this is pushing against something
@@ -299,6 +301,26 @@ def record_home(bus, cfg: RobotConfig, at: str, log, samples: int = 5) -> dict:
         for j in cfg.joints:
             reads[j.name].append(bus.read_pos(j.servo_id))
         time.sleep(0.05)
+    # 12-13 robot No. 5: horns fitted off-centre (straight pose read 70..173 deg away from 2048).  Recording the zero alone
+    # left R_ankle_pitch 6 deg from the 0/4095 seam: "+10 deg" made the servo turn ~330 deg the other way.  A servo whose
+    # design travel would cross the seam is centred here first (position offset in its EEPROM, held pose -> 2048), so
+    # "record zero" is the one step it always was on the robots whose servos were centred before assembly.
+    centred = {}
+    for j in cfg.joints:
+        s = sorted(reads[j.name])
+        if s[-1] - s[0] > 8:
+            raise RuntimeError(f"{j.name}: readings unstable {s} - hold still and retry")
+        ref_rad = j.home_rad if at == "home" else 0.0
+        zero = s[len(s) // 2] - j.sign * ref_rad * K                      # tick at joint angle 0
+        lo = j.design_lower_rad if j.design_lower_rad is not None else j.lower_rad
+        hi = j.design_upper_rad if j.design_upper_rad is not None else j.upper_rad
+        ends = [zero + j.sign * q * K for q in (lo, hi)]
+        if min(ends) < SEAM_MARGIN_TICKS or max(ends) > TICKS - 1 - SEAM_MARGIN_TICKS:
+            old, new = bus.center_here(j.servo_id)
+            centred[j.name] = dict(servo_id=j.servo_id, read=s[len(s) // 2], offset_old=old, offset_new=new)
+            log(f"{j.name:14s} id {j.servo_id}: travel {min(ends):.0f}..{max(ends):.0f} crosses the 0/4095 seam -> centred "
+                f"(offset {old:+d} -> {new:+d}, servo EEPROM)")
+            reads[j.name] = [bus.read_pos(j.servo_id) for _ in range(samples)]
     out = {}
     for j in cfg.joints:
         s = sorted(reads[j.name])
@@ -312,8 +334,58 @@ def record_home(bus, cfg: RobotConfig, at: str, log, samples: int = 5) -> dict:
             j.lower_tick = j.upper_tick = None
             cfg.apply_range(j)
             log(f"{j.name}: measured range dropped (zero changed), back to design {math.degrees(j.lower_rad):+.0f}..{math.degrees(j.upper_rad):+.0f} deg")
-        out[j.name] = dict(ref_tick=ref_tick, home_tick=j.home_tick)
+        out[j.name] = dict(ref_tick=ref_tick, home_tick=j.home_tick, **({"centred": centred[j.name]} if j.name in centred else {}))
         log(f"{j.name:14s} id {j.servo_id}: {at} = {ref_tick:4d} -> home tick {j.home_tick:4d} (home {math.degrees(j.home_rad):+.0f} deg, sign {j.sign:+d})")
+    return out
+
+
+def seam_crossing(j) -> tuple[float, float] | None:
+    """Ticks of the design travel ends if they come within SEAM_MARGIN_TICKS of the encoder's 0/4095 seam, else None."""
+    lo = j.design_lower_rad if j.design_lower_rad is not None else j.lower_rad
+    hi = j.design_upper_rad if j.design_upper_rad is not None else j.upper_rad
+    zero = j.home_tick + j.sign * (0.0 - j.home_rad) * K
+    ends = (zero + j.sign * lo * K, zero + j.sign * hi * K)
+    if min(ends) < SEAM_MARGIN_TICKS or max(ends) > TICKS - 1 - SEAM_MARGIN_TICKS:
+        return min(ends), max(ends)
+    return None
+
+
+def recentre_from_calib(bus, cfg: RobotConfig, log, samples: int = 3) -> dict:
+    """12-13 robot No. 5 (user: "the jig was in when I recorded the zero - centre from that record, putting the jig back is
+    a pain"): the recorded zero already says which tick is joint angle 0, so the robot can be in ANY pose.  For every
+    calibrated joint whose design travel crosses the 0/4095 seam: shift the servo's position offset by
+    delta = 2048 - zero_tick (the pose held now reads delta more, verified by reading back) and shift home_tick (and any
+    measured ends) by the same delta.  Joint angles do not change, so saved stand/crouch poses stay valid."""
+    for sid in cfg.ids:
+        bus.torque(sid, False)
+    out = {}
+    for j in cfg.joints:
+        if not j.calibrated or seam_crossing(j) is None:
+            continue
+        ends = seam_crossing(j)
+        zero = j.home_tick + j.sign * (0.0 - j.home_rad) * K
+        delta = int(round(2048 - zero))
+        s = sorted(bus.read_pos(j.servo_id) for _ in range(samples))
+        if s[-1] - s[0] > 8:
+            raise RuntimeError(f"{j.name}: readings unstable {s} - keep the robot still and retry")
+        pos = s[len(s) // 2]
+        q_before = j.to_rad(pos)
+        old, new = bus.center_here(j.servo_id, target=(pos + delta) % TICKS)
+        j.home_tick += delta
+        if j.lower_tick is not None:
+            j.lower_tick += delta
+        if j.upper_tick is not None:
+            j.upper_tick += delta
+        cfg.apply_range(j)
+        now = bus.read_pos(j.servo_id)
+        drift = (math.degrees(j.to_rad(now) - q_before) + 180.0) % 360.0 - 180.0   # before: the reading may sit across the seam
+        if abs(drift) > 1.0:
+            raise RuntimeError(f"{j.name}: angle moved {drift:+.1f} deg after re-centring (offset {old:+d} -> {new:+d}) - check the servo")
+        out[j.name] = dict(servo_id=j.servo_id, delta=delta, offset_old=old, offset_new=new, zero_tick=2048)
+        log(f"{j.name:14s} id {j.servo_id}: travel {ends[0]:.0f}..{ends[1]:.0f} crossed the seam -> offset {old:+d} -> {new:+d}, "
+            f"zero now at tick 2048 (angle unchanged, {math.degrees(j.to_rad(now)):+.1f} deg)")
+    if not out:
+        log("no joint's travel crosses the 0/4095 seam - nothing to do")
     return out
 
 
@@ -374,6 +446,18 @@ def jog(bus, cfg: RobotConfig, name: str, deg: float, log, hold: bool = False, s
     q1 = j.clamp(q0 + math.radians(deg))
     t1 = j.to_tick(q1)
     kind = j.name.split("_", 1)[1]
+    # 12-13 robot No. 5: no calib.json yet (home tick 2048 assumed) -> id 1 read +80 deg, id 2 -125 deg, far outside the
+    # range; the clamp turned "+10 deg" into a 50 deg pull back to the range limit (load guard / timeout), and flipping the
+    # sign gave the SAME limit tick, so the user saw "flip does nothing".  A jog now only moves the way it was asked and
+    # never further than asked; anything else means the zero is not calibrated yet.
+    step = q1 - q0
+    if deg == 0 or step * deg <= 0 or abs(step) > abs(math.radians(deg)) + 1e-6 or not 0 <= t1 < 4096:
+        msg = (f"{j.name} id {j.servo_id}: reads {math.degrees(q0):+.0f} deg (tick {pos}), outside its range "
+               f"{math.degrees(j.lower_rad):+.0f}..{math.degrees(j.upper_rad):+.0f} deg or at its end - the zero is not calibrated "
+               f"(or the servo horn is mounted far off centre).  Calibrate the zero first (straight pose, torque off), then jog; "
+               f"the direction check / sign flip is meaningless until then")
+        log(f"REFUSED: {msg}")
+        return dict(ok=False, error=msg, start=pos, expected=EXPECT[kind], expected_cn=EXPECT_CN[kind])
     log(f"{j.name} id {j.servo_id}: now tick {pos} = {math.degrees(q0):+.1f} deg -> {math.degrees(q1):+.1f} deg (tick {t1}), sign {j.sign:+d}")
     log(f"EXPECTED for a positive move: {EXPECT[kind]}")
     bus.write_u16(j.servo_id, REG_GOAL_POS, pos)

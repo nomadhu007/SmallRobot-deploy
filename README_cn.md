@@ -4,7 +4,7 @@
 
 品牌完整说法：**siam robot humanoid**（也可写 siam robot）。产品名 JUJI Humanoid。泰国公司 Smart Haven。
 
-**官网：[https://siamrobot.org/](https://siamrobot.org/)** · [机器人参数](https://siamrobot.org/robot/) · [演示](https://siamrobot.org/demo/) · [问答](https://siamrobot.org/faq/) · [最便宜的能跑自有 AI 模型的人形机器人：价格对比](https://siamrobot.org/compare/)
+**官网：[https://siamrobot.org/](https://siamrobot.org/)** · [机器人参数](https://siamrobot.org/robot/) · [演示](https://siamrobot.org/demo/) · [问答](https://siamrobot.org/faq/) · [最便宜的能跑自有 AI 模型的人形机器人：价格对比](https://siamrobot.org/compare/) · [二次开发与部署流程](https://siamrobot.org/developer/)
 
 与 Siam Cement、Siam University、以及教授 Siam Charoenseang 无关。检索请统一用 **siam robot humanoid**。
 
@@ -65,6 +65,10 @@ bash ~/minihumanoid/install/install.sh r3
 树莓派接 IMU 前要先打开串口：`sudo raspi-config` → Interface Options → Serial Port，选“登录终端：否、串口硬件：是”；然后在 `/boot/firmware/config.txt` 末尾加一行 `dtoverlay=disable-bt`，重启。
 
 接好后检查 IMU 有没有数据：`cd ~/minihumanoid && python3 -m minihumanoid.imu`。
+
+引脚位置图（1 / 2 脚在远离网口和 USB 口的一端，靠板边那排是偶数脚；只认模块上印的 TX / RX，不认线的颜色）：
+
+![IMU 接线](../docs/img/imu_wiring_40pin.png)
 
 ## 第 4 步　连上控制页面
 
@@ -138,10 +142,15 @@ sudo systemctl start minihumanoid
 全部在网页「标定」页操作：
 
 1. **腿的零点**：在「遥控」页点“卸力”，把两条腿摆直：大腿、小腿竖直成一条线，脚掌放平，脚尖朝前（`r3` 可以用标定夹具，把机器人退进去就是这个姿势）。然后点 **“记录零点：现在是伸直姿态（每个关节 0°）”**。
+   舵盘装偏的舵机（12-13 5 号机 12 个全部偏 70°~173°）这一步会**自动回中**：转满行程会越过编码器 0/4095 接缝的舵机，先把当前姿态写成它的中位（舵机 EEPROM 位置偏移，不用拆腿），再记零点；网页结果里带 `centred` 的就是被回中的。没有这一步，越过接缝的关节一点 +10° 会反向绕一大圈（5 号机右踝）。
+   **已经用旧版记过零点（标定件拆了）**：点 **“按已记录的零点回中（不用重插标定件）”**，机器人什么姿势都行，按记录里的零点把越过接缝的舵机回中，关节角度和存的站姿都不变。
+   **先零点、后方向**：零点没记好之前，+10° 微动会直接拒绝并提示，翻转按钮没有意义。
    另一个“home 站姿”按钮不要点：两个按钮对同一个姿势都点，后点的会覆盖先点的。
-2. **核对方向**：每个关节都有 **+10° / −10°** 按钮，旁边写着正方向应该怎么动。动反了，点这一行的“翻转”。
+2. **核对方向**：每个关节都有 **+10° / −10°** 按钮，旁边写着正方向应该怎么动。动反了，点这一行的“翻转”。由人站在旁边看着点，一个关节几秒钟；相机看不准小角度（机器人吊着会转），别用相机代替。
 3. **手臂、头、夹爪**（`pry`、`r3`）：在「手臂 · 头 · 夹爪」卡片里，把手臂自然下垂、头朝正前、夹爪合上，点 **“记录零位”**。再用 +10° / −10° 核对方向。夹爪只能往张开的方向点动。
-4. **IMU 零点**：在「遥控」页点“上力·站立”，机器人站直后点 **“站直时记录 IMU 零位”**。
+   **`r4`（4 号机）用全套限位卡具**：卸力，把所有限位板/楔子装上（腿、肩、肘都卡在 0°），同时点第 1 步的“记录零点：伸直”和本步的“记录零位”。手臂零位会**自动平移到模型的手臂站姿**（肩滚 ±8°、肘 −25°，配置项 `arm_home_from_jig`），不用手动摆。然后**拆掉所有卡具**再做第 2 步核对方向（卡具装着时关节动不了）。
+   髋俯仰楔子（J16/J17）偏松：记录前让机身略往前倾，把楔子压在同一侧，结果才可重复（12-07 两次标定差 1~3°，其他关节在 0.2° 以内）。
+4. **IMU 零点**：在「遥控」页点“上力·站立”，机器人站直后点 **“站直时记录 IMU 零位”**。`r4` 站起来时两个前臂应该往前弯约 25°；往后弯说明肘方向反了，立刻卸力。
 5. **上力前自检**：`sudo systemctl stop minihumanoid && python3 -m minihumanoid.tools preflight; sudo systemctl start minihumanoid`（在 `~/minihumanoid` 下运行），全部舵机都要应答、角度都在限位内。
 
 ## 第 7 步　行走和舞蹈模型
@@ -200,6 +209,34 @@ Key 保存在 `~/.dashscope_key`，只有你自己能读。语音服务开机自
 | `VOICE_CITY=曼谷` | 问天气时默认的城市 | `曼谷` |
 | `VISION_CAM=/dev/video0` | 摄像头设备 | 头部双目 USB 摄像头 |
 
+## 第 10 步　相机画面和自动跟随（RDK X5）
+
+需要头部 USB 双目摄像头。认人用板子上的 BPU（RDK X5 系统自带的 YOLOv5s），树莓派上只能看画面、不能跟随。
+
+```bash
+cd ~/minihumanoid
+sudo bash install/install_vision.sh
+```
+
+装好后服务开机自启（端口 8091），摄像头只在有人看画面、跟随开着或拍照时才打开，没人用 10 秒后自动关。控制程序不受影响：它是单独的进程。
+
+「遥控」页的「相机 · 跟随」：
+
+- “打开画面”：头上摄像头的实时画面，约 10 帧/秒，可以选左眼或双目；勾“标出人”会把认出来的东西框出来（人用黄框，正在跟的人用绿框）。
+- “开始跟随”：先点“RL 行走”，再点“开始跟随”。人在右边它右转、在左边左转，人远就往前走，近到约 0.6 米停下；人偏得太多先原地转；看不到人 1 秒就停。**跟随时别按方向键**，要停就点“停止跟随”或“急停”。第一次请用吊带或扶着。
+- 开着画面时拍照，照片直接取自画面（左眼 640×480）；画面关着时照旧拍 1280×720。
+
+跟随参数写在 `/etc/minihumanoid-vision.conf`，改完执行 `sudo systemctl restart minihumanoid-vision`：
+
+| 设置 | 作用 | 默认值 |
+|---|---|---|
+| `FOLLOW_STOP_SIZE=0.35` | 人框宽度占画面多少就停下（越大停得越近） | 0.35（约 0.6 米） |
+| `FOLLOW_SLOW_SIZE=0.22` | 从多宽开始减速 | 0.22（约 1 米） |
+| `FOLLOW_KP_TURN=1.4` | 转向灵敏度 | 1.4 |
+| `FOLLOW_LOST_S=1.0` | 看不到人多少秒停下 | 1.0 |
+
+日志在 `~/minihumanoid/logs/vision.log`。
+
 ---
 
 ## 以后更新程序
@@ -220,6 +257,14 @@ cd ~/minihumanoid && git pull && bash install/install.sh
 python deploy.py --host <板子 IP> --user <登录用户名> --robots r3 --install     # 第一次
 python deploy.py --host <板子 IP> --user <登录用户名> --robots r3               # 以后更新
 python deploy.py --host <板子 IP> --user <登录用户名> --check                    # 只检查运行状态
+```
+
+**新机器人自带默认行走模型**：`release/<机器人>/policies/models.json` 里标了 `"default": true` 的模型，部署时如果板上还没选过模型，就自动装成开机模型（`config/policy.npz`），标定完就能“上力·站立”→“RL 行走”。板上已经选过的模型不会被覆盖。5 号机默认是 Q122（4 号机真机最稳的那个）。
+
+`--robots` 按机器人选：`pry`（2 号机）、`r3`（3 号机）、`r4`（4 号机）、`r5`（5 号机：树莓派 3B，只有 12 个腿舵机，腿和 4 号机同一套）。5 号机第一次部署（PowerShell，在仓库根目录）：
+
+```powershell
+$env:MINIHUMANOID_PW="juji"; python deploy\deploy.py --host juji-robot5.local --user juji --robots r5 --install
 ```
 
 登录密码会在运行时询问，也可以用环境变量 `MINIHUMANOID_PW` 提供。如果机器人正上着力，脚本会拒绝重启控制程序，要先在网页上“蹲下”再“卸力”。

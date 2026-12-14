@@ -15,6 +15,7 @@ POST /api/clear_fault  re-arm after a load/temperature/fall fault (mode must be 
 POST /api/imu/zero     the body lean held now (standing still) becomes the IMU zero -> config/imu.json
 GET  /api/calib        calibration: per joint home/sign/range, current file, history (last 3), running job + its log
 POST /api/calib/home   {"at": "straight"|"home"}   record home ticks from the pose held now (torque off) -> archived + saved
+POST /api/calib/recentre                            servos whose travel crosses the 0/4095 seam: centre from the recorded zero (any pose)
 POST /api/calib/mark   {"joint": .., "end": "lower"|"upper"}  torque off on that joint; record where it is held as that end
 POST /api/calib/sign   {"joint": .., "sign": 1|-1}
 POST /api/calib/jog    {"joint": .., "deg": 10, "hold": false}  guarded move (+ back unless hold; hold keeps that servo on)
@@ -34,6 +35,7 @@ POST /api/action       {"name": "kick", "side": "R", ...KickParams}  scripted mo
 POST /api/action/stop  finish the motion early, safely (kick foot down, back to both feet)
 POST /api/params       {"period_s": 0.5, ...}  gait parameters (GaitParams / GaitParams6 names); saved to the gait file
 POST /api/limits       {"max_joint_speed_dps": 90}  joint target slew limit (all modes), 29..270 deg/s; saved to config/limits.json
+POST /api/sway         {"on": true}  12-12 sway pause in RL (sway big -> command 0 until calm 1 s); saved to config/limits.json
 """
 from __future__ import annotations
 
@@ -44,12 +46,47 @@ from pathlib import Path
 import threading
 
 from .calibration import (EXPECT_CN, CalibStore, GuardTrip, RangeOptions, ToolLog, clear_range, jog, mark_end, measure_range,
-                          prep_new_servo, record_home, scan_bus, set_sign)
+                          prep_new_servo, record_home, recentre_from_calib, scan_bus, set_sign)
 from .feetech import BusError
 from . import robots as robots_mod
 
 WEB = Path(__file__).resolve().parent / "web"
 RESTART = threading.Event()          # set by /api/robot/use: main() shuts down cleanly and exits 3 -> systemd restarts it
+
+
+# 12-09: GET /api/services and GET /api/wifi each start `sudo <helper> status` (0.15 s / 0.9 s).  The web page polls them every
+# 2 s / 10 s, and the 50 Hz control loop showed 40..50 ms stalls every 2 s and 100..140 ms stalls every 10 s in the walking logs
+# (run_20261209_183614: three stalls in the second before the fall).  While the policy is walking, answer from the last result.
+_SLOW_CACHE: dict = {}
+_SLOW_LOCK = threading.Lock()
+_SLOW_QUIET_MODES = ("policy", "walk")
+
+
+
+def _save_limits(cfg_dir, **kw):
+    """config/limits.json is shared by the joint speed limit and the sway pause: merge, never overwrite the other key."""
+    if not cfg_dir:
+        return
+    f = Path(cfg_dir, "limits.json")
+    try:
+        d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    except Exception:                                       # noqa: BLE001
+        d = {}
+    d.update(kw)
+    f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+
+def slow_status(name: str, fn, mode: str) -> dict:
+    """fn() normally (and remember the answer); in a walking mode the remembered answer with cached=True, without calling fn."""
+    if mode in _SLOW_QUIET_MODES:
+        with _SLOW_LOCK:
+            c = _SLOW_CACHE.get(name)
+        if c is not None:
+            return dict(c, cached=True)
+        return dict(ok=False, cached=True, error="not read while the robot is walking")
+    r = fn()
+    with _SLOW_LOCK:
+        _SLOW_CACHE[name] = r
+    return r
 
 
 class CalibService:
@@ -114,6 +151,11 @@ class CalibService:
             self._poses_invalid(log, f"home recorded at {at}")
             return r
         return self._sync("home", run, note=f"home recorded at {at} pose (web)", snapshot=True)
+
+    def recentre(self):
+        """12-13: centre the servos whose travel crosses the 0/4095 seam from the zero already recorded (any pose, no jig)."""
+        return self._sync("recentre", lambda log: recentre_from_calib(self.bus, self.cfg, log),
+                          note="servos re-centred from the recorded zero (web)", snapshot=True)
 
     def range_clear(self, joints):
         return self._sync("range_clear", lambda log: clear_range(self.cfg, joints, log))
@@ -268,7 +310,10 @@ def make_handler(ctl, calib: CalibService | None = None, cfg_dir=None, gait_file
                 self._json(wifi.scan())
             elif self.path.startswith("/api/wifi"):
                 from . import wifi
-                self._json(wifi.status())
+                self._json(slow_status("wifi", wifi.status, ctl.mode))
+            elif self.path.startswith("/api/services"):              # 12-07: on-demand voice / camera services
+                from . import services
+                self._json(slow_status("services", services.status, ctl.mode))
             elif self.path.startswith("/api/dances"):                # 11-26: dance files on the board
                 from pathlib import Path
                 folder = (Path(cfg_dir) if cfg_dir else Path(ctl.cfg.source).parent) / "dances"
@@ -291,7 +336,12 @@ def make_handler(ctl, calib: CalibService | None = None, cfg_dir=None, gait_file
                     self._json(dict(ok=False, error=f"{type(e).__name__}: {e}"), 500)
             elif self.path.startswith("/api/models"):
                 from . import models as models_mod
-                self._json(models_mod.listing(cfg_dir, ctl.policy))
+                try:                                     # 12-10: models that walked on the robot mark themselves as tested
+                    from . import trials as trials_mod
+                    tests = trials_mod.model_tests(ctl.log.dir, cfg_dir)
+                except Exception:                        # noqa: BLE001 - the list must come up even with a bad log
+                    tests = None
+                self._json(models_mod.listing(cfg_dir, ctl.policy, tests))
             elif self.path.startswith("/api/robot"):
                 self._json(dict(robots_mod.list_robots(cfg_dir, ctl.cfg.source), detect=robots_mod.LAST_DETECT or None))
             elif self.path.startswith("/api/calib"):
@@ -314,6 +364,9 @@ def make_handler(ctl, calib: CalibService | None = None, cfg_dir=None, gait_file
                 if self.path.startswith("/api/wifi/hotspot"):
                     from . import wifi
                     return self._json(wifi.hotspot(bool(body.get("on", True))))
+                if self.path.startswith("/api/services"):             # 12-07: {"name": voice|vision, "action": start|stop}
+                    from . import services
+                    return self._json(services.request(str(body.get("name", "")), str(body.get("action", "")), log=ctl.log.event))
                 if self.path.startswith("/api/trials/mark"):
                     from . import trials as trials_mod
                     try:
@@ -391,6 +444,8 @@ def make_handler(ctl, calib: CalibService | None = None, cfg_dir=None, gait_file
                     r = None
                     if op == "home":
                         r = calib.home(str(body.get("at", "straight")))
+                    elif op == "recentre":
+                        r = calib.recentre()
                     elif op == "mark":
                         r = calib.mark(str(body["joint"]), str(body["end"]))
                     elif op == "sign":
@@ -438,8 +493,11 @@ def make_handler(ctl, calib: CalibService | None = None, cfg_dir=None, gait_file
                     ctl.start_action(str(body.get("name", "")), **kw)
                 elif self.path.startswith("/api/limits"):
                     v = ctl.set_speed_limit(math.radians(float(body["max_joint_speed_dps"])))
-                    if cfg_dir:
-                        Path(cfg_dir, "limits.json").write_text(json.dumps(dict(max_joint_speed_radps=v), indent=1), encoding="utf-8")
+                    _save_limits(cfg_dir, max_joint_speed_radps=v)
+                elif self.path.startswith("/api/sway"):
+                    v = ctl.set_sway(bool(body.get("on")))
+                    _save_limits(cfg_dir, sway_pause=v)
+                    return self._json(dict(ok=True, limits=v))
                 elif self.path.startswith("/api/params"):
                     ctl.set_params(**{k: float(v) for k, v in body.items()})
                     if gait_file:

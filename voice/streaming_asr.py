@@ -73,6 +73,11 @@ def asr_parameters(model: str, lang: str, sample_rate: int) -> dict:
     都保留（"สวัสดีครับ วันนี้..."），写死 th 反而把空格吃掉了。
     """
     params = {"format": "pcm", "sample_rate": sample_rate}
+    if model.startswith("fun-asr"):
+        # 12-07: fun-asr-realtime is the one realtime model that copes with a DSP mic (LeLamp 09-04, robot No. 4 12-07);
+        # it needs the language given explicitly
+        code = (lang or "zh").strip().lower().split("-")[0]
+        params["language_hints"] = [code if code in ("zh", "en", "ja", "ko", "yue") else "zh"]
     if model.startswith("gummy"):
         # 显式指定语言, 不要用 "auto"。
         # 本地拿纯净音频测时 auto 没问题, 但真机是麦克风收空气传播的声音,

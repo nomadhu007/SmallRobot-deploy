@@ -312,6 +312,47 @@ def listing(log_dir, cfg_dir=None, max_files: int = 12, min_walk_s: float = 0.5,
                 cached=sum(1 for p in files if p.name in cache))
 
 
+TESTED_NAME = "trials_tested.json"
+
+
+def model_tests(log_dir, cfg_dir=None, max_files: int = 12) -> dict:
+    """{model file: dict(n, falls, best_s, last)} - every real-robot walk of each model (12-10, user: "a model I have tested
+    must get marked as tested by itself").  Built from the test records (so the people's ok / fail marks count) and kept
+    in logs/trials_tested.json, because the records only cover the newest log files: a model tested last week stays tested.
+    A stretch still running is not counted until it ends."""
+    d = Path(log_dir)
+    try:
+        seen = json.loads((d / TESTED_NAME).read_text(encoding="utf-8"))
+        seen = seen if isinstance(seen, dict) else {}
+    except (OSError, ValueError):
+        seen = {}
+    before = json.dumps(seen, sort_keys=True)
+    for r in listing(d, cfg_dir, max_files, background=True)["trials"]:
+        if r.get("end") == "进行中" or not str(r.get("model", "")).endswith(".npz") or r["model"] == "policy.npz":
+            continue
+        # failed = fell, or tipped past the 20 deg lean alarm (the robot was caught / stopped before lying down:
+        # 12-10 Q97_c it400 rolled to 30 deg and the automatic result said "no fall").  A person's ok / fail mark wins.
+        bad = bool(r["fell"]) if r.get("marked") else bool(r["fell"]) or float(r.get("max_tilt") or 0.0) >= 20.0
+        seen[r["id"]] = dict(model=r["model"], walk_s=r["walk_s"], fell=bad, date=r.get("date", ""))
+    if json.dumps(seen, sort_keys=True) != before:
+        try:
+            tmp = d / (TESTED_NAME + ".tmp")
+            tmp.write_text(json.dumps(seen, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, d / TESTED_NAME)
+        except OSError:
+            pass
+    out = {}
+    for rid in sorted(seen, key=lambda k: (seen[k].get("date", ""), k)):
+        r = seen[rid]
+        o = out.setdefault(r["model"], dict(n=0, falls=0, best_s=0.0, last=""))
+        o["n"] += 1
+        o["falls"] += int(r["fell"])
+        if not r["fell"]:
+            o["best_s"] = max(o["best_s"], float(r["walk_s"]))
+        o["last"] = r.get("date", "") or o["last"]
+    return out
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "refresh":
         refresh(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 12)

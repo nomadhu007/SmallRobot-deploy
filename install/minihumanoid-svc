@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# On-demand services helper (installed to /usr/local/sbin/minihumanoid-svc, run as root; the controller calls it through a
+# sudoers rule that allows exactly this file).  12-07 user: the voice and camera services must NOT start at boot (they take
+# CPU and memory); the control page starts one when a feature that needs it is used, and can stop it again.
+#
+#   minihumanoid-svc start  voice|vision
+#   minihumanoid-svc stop   voice|vision
+#   minihumanoid-svc status                 one JSON line: {"voice": {"active": .., "enabled": ..}, "vision": {...}}
+#
+# Only these two units can be touched - anything else is refused.
+set -u
+unit() { case "$1" in voice) echo minihumanoid-voice.service;; vision) echo minihumanoid-vision.service;; *) return 1;; esac; }
+st() { local u; u="$(unit "$1")"; printf '"%s": {"active": "%s", "enabled": "%s"}' "$1" \
+        "$(systemctl is-active "$u" 2>/dev/null)" "$(systemctl is-enabled "$u" 2>/dev/null)"; }
+case "${1:-}" in
+    start|stop)
+        u="$(unit "${2:-}")" || { echo '{"ok": false, "error": "unknown service (voice | vision)"}'; exit 2; }
+        systemctl list-unit-files "$u" 2>/dev/null | grep -q "$u" || { printf '{"ok": false, "error": "%s not installed"}\n' "$u"; exit 3; }
+        if systemctl "$1" "$u"; then printf '{"ok": true, %s}\n' "$(st "$2")"; else printf '{"ok": false, "error": "systemctl %s failed", %s}\n' "$1" "$(st "$2")"; exit 1; fi
+        ;;
+    status)
+        printf '{"ok": true, %s, %s}\n' "$(st voice)" "$(st vision)"
+        ;;
+    *)
+        echo '{"ok": false, "error": "usage: minihumanoid-svc start|stop voice|vision | status"}'; exit 2
+        ;;
+esac

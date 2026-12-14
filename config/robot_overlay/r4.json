@@ -1,0 +1,66 @@
+{
+  "_note": "12-06 robot No. 4 (rebuilt from robot No. 3, same RDK X5 board juji-robot3, same servo IDs - output/mini_humanoid_r4/README_cn.md section 5): legs = output/mini_humanoid_r4/r4_legs_robot_ankle2.json (design model, servo_id / sign copied from robot No. 3 - verify with the jog buttons); this overlay adds the arms, the head (17, now PITCH - nods) and both grippers (R 18 / L 21) as hold servos.  NOT carried over from r3.json: home_rad_override / stand_pose_override / policy_entry (robot No. 3's measured 9 deg lean stand; robot No. 4's ankle home is -2 deg) and the head in arm_swing_sign (a pitch head must not nod with the gait).",
+  "name": "mini_humanoid_r4_legs_ankle2",
+  "hold_ids": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    21
+  ],
+  "arm_servo_ids": {
+    "L_shoulder_pitch": 11,
+    "L_shoulder_roll": 12,
+    "L_elbow": 13,
+    "R_shoulder_pitch": 14,
+    "R_shoulder_roll": 15,
+    "R_elbow": 16,
+    "note": "arms/head/grippers are not in the policy; hold_ids servos hold their recorded home when torque goes on. A missing hold servo -> torque stays off on the whole robot."
+  },
+  "head_servo_ids": {
+    "head_pitch": 17
+  },
+  "gripper_servo_ids": {
+    "R_gripper": 18,
+    "L_gripper": 21,
+    "note": "19/20 are the ankle rolls. Set a torque limit before closing a gripper on anything."
+  },
+  "arm_swing_sign": {
+    "L_shoulder_pitch": -1,
+    "L_shoulder_roll": 1,
+    "L_elbow": -1,
+    "R_shoulder_pitch": 1,
+    "R_shoulder_roll": 1,
+    "R_elbow": 1,
+    "R_gripper": 1,
+    "L_gripper": -1,
+    "note": "copied from robot No. 3 (arms unchanged in robot No. 4 apart from new printed parts) - verify with the jog page; head removed (pitch head)"
+  },
+  "heading_hold_needs_gait": true,
+  "stand_pose_override": {
+    "L_hip_pitch": -0.471239,
+    "R_hip_pitch": -0.471239,
+    "L_knee": 0.698132,
+    "R_knee": 0.698132,
+    "L_ankle_pitch": -0.436332,
+    "R_ankle_pitch": -0.436332,
+    "note": "12-07 user: robot No. 4 leans back in stand mode (photo). The IK stand (hip -20 / knee 40 / ankle -22, trunk +2 deg) is from the DESIGN CoM; with the calibrated CoM (root -50 mm, README_robot4_cn 7.42) its CoM is 15 mm behind the sole centre and the sim rocks back onto the heels (-4.8 deg). Stand MODE pose = the user-confirmed ankle5hip7 stand (hip -27 / knee 40 / ankle -25, trunk +12 deg, CoM -1.6 mm; sim holds +12.1 deg). The policy stand pose / home is unchanged."
+  },
+  "arm_home_from_jig": {
+    "L_shoulder_roll": 0.139626,
+    "R_shoulder_roll": -0.139626,
+    "L_elbow": -0.436332,
+    "R_elbow": -0.436332,
+    "note": "12-07: the jig holds the arms at 0; the model arm stand (policy meta arm_swing.stand) is roll +-8 deg, elbow -25 deg. 'Record arm home' with the jig in saves this stand pose (+91/-91/+284/-284 ticks with the arm_swing_sign below)."
+  },
+  "dance_require_legcomp": true,
+  "dance_require_legcomp_note": "12-08 hello fell forward (arms up on the 12 deg-forward stand pose): arm dances only play with config/dances/legcomp/<cfg name>/<dance>.npz (rl/r4_tools/r4_dance_legcomp.py), made for this stand_pose_override",
+  "head_dance_sign": {
+    "head_pitch": 1,
+    "note": "12-08 16:36 user jog: servo 17 +114 ticks (+10 deg) = head UP; dance head_pitch + = up"
+  }
+}
