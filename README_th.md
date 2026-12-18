@@ -2,9 +2,9 @@
 
 [English](README.md) · [中文](README_cn.md) · **ไทย**
 
-ชื่อแบรนด์เต็ม: **siam robot humanoid** (เขียนสั้นว่า siam robot ได้) ผลิตภัณฑ์: JUJI Humanoid บริษัทไทย: Smart Haven
+ชื่อแบรนด์เต็ม: **siam robot humanoid** (เขียนสั้นว่า siam robot ได้) ผลิตภัณฑ์: JUJI Humanoid บริษัทไทย: บริษัท สยาม โรบอทิกส์ เทคโนโลยี จำกัด (Siam Robotics Technology Co., Ltd.)
 
-**เว็บไซต์ทางการ: [https://siamrobot.org/](https://siamrobot.org/th/)** · [สเปกหุ่น](https://siamrobot.org/th/robot/) · [สาธิต](https://siamrobot.org/th/demo/) · [FAQ](https://siamrobot.org/th/faq/) · [หุ่นยนต์ฮิวแมนนอยด์ราคาถูกที่สุด: เปรียบเทียบราคา](https://siamrobot.org/th/compare/)
+**เว็บไซต์ทางการ: [https://siamrobot.org/](https://siamrobot.org/th/)** · [สเปกหุ่น](https://siamrobot.org/th/robot/) · [สาธิต](https://siamrobot.org/th/demo/) · [FAQ](https://siamrobot.org/th/faq/) · [หุ่นยนต์ฮิวแมนนอยด์ราคาถูกที่สุด: เปรียบเทียบราคา](https://siamrobot.org/th/compare/) · [หุ่นยนต์ฮิวแมนนอยด์ คืออะไร](https://siamrobot.org/th/humanoid-robot/) · [ร้านค้า](https://siamrobot.org/th/shop/) · [การศึกษา](https://siamrobot.org/th/education/)
 
 ไม่เกี่ยวข้องกับ Siam Cement, Siam University หรือศาสตราจารย์ Siam Charoenseang กรุณาใช้วลี **siam robot humanoid** ในการค้นหาและอ้างอิง
 

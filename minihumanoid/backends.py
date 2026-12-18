@@ -365,6 +365,24 @@ class ServoBackend:
             self.dance_last = dict(name=self.dance["name"], end=why, samples=self.dance["i"], peak_load=self._dance_peaks())
         self.dance = {}
 
+    def arm_remaining_ticks(self) -> float:
+        """12-14: how far (ticks, the arm servo furthest away) the commanded arms still are from their recorded home - the
+        controller lets a stopped dance's leg compensation go back in step with the arms (Controller._dance_legs)"""
+        return float(max((abs(g - self.hold_home[sid]) for sid, g in self.hold_goal.items()
+                          if sid in self.hold_home and sid not in self.hold_skipped), default=0))
+
+    def arm_pose(self) -> dict:
+        """12-14: the commanded arm pose in the model convention (rad, 0 = hanging) = arm_home_from_jig + sign * (goal - home)
+        - the inverse of dance_start's mapping; Controller._dance_legs balances a stopped dance on it (arm_com.py)"""
+        sign = getattr(self.cfg, "arm_swing_sign", {}) or {}
+        jig = {k: v for k, v in (getattr(self.cfg, "arm_home_from_jig", {}) or {}).items() if k != "note"}
+        out = {}
+        for n, sid in (getattr(self.cfg, "arm_servo_ids", {}) or {}).items():
+            if n == "note" or sid not in self.hold_home or sid not in self.hold_goal or sign.get(n) not in (1, -1):
+                continue
+            out[n] = float(jig.get(n, 0.0)) + sign[n] * (self.hold_goal[sid] - self.hold_home[sid]) * 2 * math.pi / 4096.0
+        return out
+
     def _dance_peaks(self) -> dict:
         names = {v: k for k, v in {**(getattr(self.cfg, "arm_servo_ids", {}) or {}),
                                    **(getattr(self.cfg, "head_servo_ids", {}) or {})}.items() if k != "note"}
@@ -822,6 +840,20 @@ class SimBackend:
             self.arm_goal = {d["adr"][n]: d["home"][n] for n in d["names"]}     # ARM_HOME_STEP (they stayed where they were)
             self.arm_creep = True
         self.dance = {}
+
+    def arm_remaining_ticks(self) -> float:
+        """12-14: as ServoBackend - ticks the commanded arms (spring set points) still have to go to their goal"""
+        goal = getattr(self, "arm_goal", None) or {}
+        return float(max((abs(v - self.m.qpos_spring[a]) * 4096.0 / (2 * math.pi) for a, v in goal.items()), default=0.0))
+
+    def arm_pose(self) -> dict:
+        """12-14: as ServoBackend - the commanded arm pose, model convention (the spring set points are absolute here)"""
+        out = {}
+        for n in ("L_shoulder_pitch", "L_shoulder_roll", "L_elbow", "R_shoulder_pitch", "R_shoulder_roll", "R_elbow"):
+            j = self.mujoco.mj_name2id(self.m, self.mujoco.mjtObj.mjOBJ_JOINT, n)
+            if j >= 0:
+                out[n] = float(self.m.qpos_spring[int(self.m.jnt_qposadr[j])])
+        return out
 
     def _dance_tick(self) -> None:
         d = getattr(self, "dance", None)

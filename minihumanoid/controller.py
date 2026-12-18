@@ -1198,6 +1198,7 @@ class Controller:
             self.log.event(f"dance {name}: {why} - playing without leg compensation")
             comp = None
         self.dance_comp = comp
+        self.dance_arm_com = self._dance_arm_com(Path(folder)) if comp is not None and not comp.get("together") else None
         self._dance_audio_start(str(name), Path(folder), z)
         self.log.event(f"dance {name}: {r['samples']} samples, {r['seconds']} s"
                        + (f", leg compensation {comp['names']} {comp['lo_deg']:+.1f}..{comp['hi_deg']:+.1f} deg" if comp else ""))
@@ -1208,7 +1209,8 @@ class Controller:
     DANCE_LEG_FULL_MAX_DEG = 35.0       # 12-11 a track that asks for more (max_offset_deg / rate_dps in its file): hard caps
     DANCE_LEG_FULL_RATE_DPS = 120.0
     DANCE_LEG_FULL_HOLD_S = 2.0         # ... stopped mid-dance: the legs keep their pose this long while the arms creep home
-    DANCE_LEG_FULL_RETURN_DPS = 10.0    # (44 deg/s), then the largest offset goes back this slowly, the others in proportion
+    DANCE_ARMS_HOME_TICKS = 2.0         # 12-14 a stopped dance: arms this close to the home count as home (legs then finish)
+    DANCE_LEG_FULL_RETURN_DPS = 10.0   # (44 deg/s), then the largest offset goes back this slowly, the others in proportion
 
     def _dance_legcomp(self, name: str, folder) -> dict | None:
         """12-08 (robot No. 4 fell forward in 'hello'): the dance's leg compensation track, <folder>/legcomp/<robot>/<name>.npz
@@ -1263,6 +1265,19 @@ class Controller:
         self.log.event(f"dance {name}: {why} - playing without leg compensation")
         return None
 
+    def _dance_arm_com(self, folder):
+        """12-14: <folder>/legcomp/<robot>/arm_com.json (rl/r4_tools/r4_arm_com_fit.py) - the ankle offset for any arm pose, used
+        while a stopped dance's arms creep home (_dance_legs).  Missing / made for another stand pose: None (logged)."""
+        from .arm_com import ArmCom
+        f = folder / "legcomp" / self.cfg.name / "arm_com.json"
+        if not f.exists() or not hasattr(self.backend, "arm_pose"):
+            return None
+        try:
+            return ArmCom.load(f, getattr(self.cfg, "stand_pose_override", {}) or {})
+        except (ValueError, KeyError, OSError) as e:
+            self.log.event(f"arm_com model not used: {e}")
+            return None
+
     def _dance_leg_limits(self, names: list, q) -> str:
         """a full leg track (12-11): stand pose + offset of every sample at least 2 deg inside the joint's limits ('' = ok)"""
         import math
@@ -1295,7 +1310,8 @@ class Controller:
         DANCE_LEG_FULL_RETURN_DPS) so the legs go back through poses of one straight line.  Sim, calibrated body: back at
         once (60 or 10 deg/s) fell forward about 1 s after a stop at 20.5 / 30 / 44.5 s."""
         comp, off = getattr(self, "dance_comp", None), getattr(self, "dance_leg_off", None)
-        if comp is None and not off:
+        ending = getattr(self, "dance_leg_ending", False)          # 12-14: a dance with compensation just ended / was stopped
+        if comp is None and not off and not ending:
             return g
         d = getattr(self.backend, "dance", None) or {}
         want = {}
@@ -1307,11 +1323,37 @@ class Controller:
             self.dance_leg_together = bool(comp.get("together", False))
         elif comp is not None:
             self.dance_comp = None                               # the dance is over (done / stopped / refused)
+            ending = self.dance_leg_ending = True
         off = dict(off or {})
         big = max((abs(v) for v in off.values()), default=0.0)
         if want:
             self.dance_leg_held = 0
-        if not want and getattr(self, "dance_leg_together", False) and big > 1e-6:
+            self.dance_leg_stop, ending, self.dance_leg_ending = None, False, False
+        rem_fn = getattr(self.backend, "arm_remaining_ticks", None)
+        rem = float(rem_fn()) if rem_fn is not None and not want else 0.0
+        model = getattr(self, "dance_arm_com", None)
+        arms_out = rem > self.DANCE_ARMS_HOME_TICKS
+        if not want and ending and not getattr(self, "dance_leg_together", False) and rem_fn is not None and (
+                big > 1e-6 or (model is not None and arms_out)):
+            # 12-14 robot No. 4 'star' stopped by the button at 7.8 s: the ankle offsets (+10 deg) went back at 60 deg/s in
+            # 0.25 s while the arms were still forward (they creep home at 44 deg/s) -> fell forward 0.5 s later; the
+            # calibrated sim fell the same way (stops at 7.8 / 12 / 20 s).  Now the offsets shrink in step with the arms:
+            # offset = offset at the stop * (arm ticks still to go / arm ticks to go at the stop), still <= 60 deg/s.
+            # 12-14 (star stopped at 23 s still fell: the arms, 136 deg up, come down through forward poses the shrinking
+            # offset did not cover) with the arm CoM model (arm_com.json): the offset the arms' CURRENT pose needs.
+            st = getattr(self, "dance_leg_stop", None)
+            if st is None:
+                st = self.dance_leg_stop = dict(off=dict(off), rem=rem)
+            if model is not None:
+                a = model.offset(self.backend.arm_pose()) if arms_out else 0.0
+                goal = {n: a for n in model.legs}
+            else:
+                frac = min(1.0, rem / st["rem"]) if st["rem"] > self.DANCE_ARMS_HOME_TICKS else 0.0
+                goal = {n: v * frac for n, v in st["off"].items()}
+            for n in set(off) | set(goal):
+                cur, w = off.get(n, 0.0), goal.get(n, 0.0)
+                off[n] = cur + max(-step, min(step, w - cur))
+        elif not want and getattr(self, "dance_leg_together", False) and big > 1e-6:
             self.dance_leg_held = getattr(self, "dance_leg_held", 0) + 1
             if self.dance_leg_held * self.dt > self.DANCE_LEG_FULL_HOLD_S:
                 k = max(0.0, 1.0 - math.radians(self.DANCE_LEG_FULL_RETURN_DPS) * self.dt / big)    # all reach 0 in the same tick
@@ -1324,6 +1366,8 @@ class Controller:
         self.dance_leg_off = off
         if not off:
             self.dance_leg_together = False
+            if not (ending and model is not None and rem_fn is not None and arms_out):   # arms still coming home: keep following
+                self.dance_leg_stop, self.dance_leg_ending, self.dance_arm_com = None, False, None
             return g
         out = dict(g)
         for n, v in off.items():

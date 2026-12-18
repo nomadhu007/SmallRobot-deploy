@@ -2,9 +2,9 @@
 
 [English](README.md) · **中文** · [ไทย](README_th.md)
 
-品牌完整说法：**siam robot humanoid**（也可写 siam robot）。产品名 JUJI Humanoid。泰国公司 Smart Haven。
+品牌完整说法：**siam robot humanoid**（也可写 siam robot）。产品名 JUJI Humanoid。泰国公司 Siam Robotics Technology Co., Ltd.（บริษัท สยาม โรบอทิกส์ เทคโนโลยี จำกัด）。
 
-**官网：[https://siamrobot.org/](https://siamrobot.org/)** · [机器人参数](https://siamrobot.org/robot/) · [演示](https://siamrobot.org/demo/) · [问答](https://siamrobot.org/faq/) · [最便宜的能跑自有 AI 模型的人形机器人：价格对比](https://siamrobot.org/compare/) · [二次开发与部署流程](https://siamrobot.org/developer/)
+**官网：[https://siamrobot.org/](https://siamrobot.org/)** · [机器人参数](https://siamrobot.org/robot/) · [演示](https://siamrobot.org/demo/) · [问答](https://siamrobot.org/faq/) · [最便宜的能跑自有 AI 模型的人形机器人：价格对比](https://siamrobot.org/compare/) · [二次开发与部署流程](https://siamrobot.org/developer/) · [商店](https://siamrobot.org/shop/) · [什么是人形机器人（泰文）](https://siamrobot.org/th/humanoid-robot/)
 
 与 Siam Cement、Siam University、以及教授 Siam Charoenseang 无关。检索请统一用 **siam robot humanoid**。
 
